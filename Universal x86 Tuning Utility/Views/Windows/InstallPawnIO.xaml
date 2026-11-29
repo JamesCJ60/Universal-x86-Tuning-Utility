@@ -61,11 +61,15 @@
                     <Run Text="This application requires the PawnIO driver to access supported low-level hardware features." />
                     <LineBreak />
                     <LineBreak />
+                    <Run Text="The driver will be downloaded and installed automatically in the background." />
+                    <LineBreak />
                     <Run Text="The official PawnIO installer will handle installation. Administrator permission may be required." />
                     <LineBreak />
                     <LineBreak />
                     <Run Text="PawnIO is provided 'as is' without warranty of any kind, either express or implied. Use it at your own risk. The authors are not liable for damages arising from its use." />
                     <LineBreak />
+                    <LineBreak />
+                    <Run Text="All rights reserved." />
                     <LineBreak />
                     <Run Text="This installer may be redistributed unmodified. Copyright © 2026 namazso &lt;admin@namazso.eu&gt;." />
                 </TextBlock>

@@ -11,7 +11,7 @@ public sealed class UserInteractionService : IUserInteractionService
     public void CopyText(string text) => Clipboard.SetText(text);
     public string? SelectGameExecutable()
     {
-        var dialog = new OpenFileDialog { Title = "Select game", Filter = "Executable (*.exe)|*.exe" };
+        var dialog = new OpenFileDialog { Title = LocalizationService.Get("Select game"), Filter = $"{LocalizationService.Get("Executable files")} (*.exe)|*.exe" };
         return dialog.ShowDialog() == true ? dialog.FileName : null;
     }
 }

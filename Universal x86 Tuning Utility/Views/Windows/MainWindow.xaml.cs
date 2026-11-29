@@ -117,7 +117,7 @@ namespace Universal_x86_Tuning_Utility.Views.Windows
             {
                 isMini = true;
                 this.WindowStyle = WindowStyle.ToolWindow;
-                this.ShowInTaskbar = false;
+                this.ShowInTaskbar = niTray?.IsRegistered != true;
             }
             else
             {
@@ -204,11 +204,7 @@ namespace Universal_x86_Tuning_Utility.Views.Windows
 
                 if (names.Length == 0)
                 {
-                    miCustomPresets.Items.Add(new System.Windows.Controls.MenuItem
-                    {
-                        Header = LocalizationService.Get("No custom presets found"),
-                        IsEnabled = false
-                    });
+                    AddEmptyTrayPresetItem();
                     return;
                 }
 
@@ -216,9 +212,9 @@ namespace Universal_x86_Tuning_Utility.Views.Windows
                 {
                     var item = new System.Windows.Controls.MenuItem
                     {
-                        Header = name,
                         Tag = name
                     };
+                    item.SetBinding(System.Windows.Controls.HeaderedItemsControl.HeaderProperty, new System.Windows.Data.Binding { Source = name });
                     item.Click += TrayCustomPreset_Click;
                     miCustomPresets.Items.Add(item);
                 }
@@ -226,12 +222,15 @@ namespace Universal_x86_Tuning_Utility.Views.Windows
             catch (Exception ex)
             {
                 DiagnosticLogger.LogError(ex, "Failed to populate custom presets in the tray menu");
-                miCustomPresets.Items.Add(new System.Windows.Controls.MenuItem
-                {
-                    Header = LocalizationService.Get("No custom presets found"),
-                    IsEnabled = false
-                });
+                AddEmptyTrayPresetItem();
             }
+        }
+
+        private void AddEmptyTrayPresetItem()
+        {
+            var item = new System.Windows.Controls.MenuItem { IsEnabled = false };
+            item.SetBinding(System.Windows.Controls.HeaderedItemsControl.HeaderProperty, new LocaliseExtension { Key = "No custom presets found" }.CreateBinding());
+            miCustomPresets.Items.Add(item);
         }
 
         private async void TrayCustomPreset_Click(object sender, RoutedEventArgs e)
@@ -332,7 +331,7 @@ namespace Universal_x86_Tuning_Utility.Views.Windows
             finally { _shutdownComplete = true; Application.Current.Shutdown(); }
         }
 
-        private void mainWindow_Loaded(object sender, RoutedEventArgs e)
+        private async void mainWindow_Loaded(object sender, RoutedEventArgs e)
         {
             Dispatcher.BeginInvoke(
                 DispatcherPriority.ApplicationIdle,
@@ -356,6 +355,15 @@ namespace Universal_x86_Tuning_Utility.Views.Windows
             }
 
             _ = Task.Run(PremadePresets.SetPremadePresets);
+            for (int attempt = 0; attempt < 12 && !niTray.IsRegistered; attempt++)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(5));
+                if (!IsLoaded || _closing) return;
+                if (!niTray.IsRegistered)
+                    niTray.Register();
+            }
+            if (WindowState == WindowState.Minimized)
+                ShowInTaskbar = !niTray.IsRegistered;
         }
     }
 }

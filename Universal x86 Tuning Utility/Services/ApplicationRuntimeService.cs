@@ -25,8 +25,10 @@ public sealed class ApplicationRuntimeService : IDisposable
     private bool _started, _stopping, _reapplying;
     private bool _startupApplyPending = true;
     private bool _automaticTuningSuppressed;
-    public ApplicationRuntimeService()
+    private readonly IPresetCatalogService _presets;
+    public ApplicationRuntimeService(IPresetCatalogService presets)
     {
+        _presets = presets;
         _misc.Interval = _restore.Interval = TimeSpan.FromSeconds(1);
         _misc.Tick += (_, _) => Track(RunMiscAsync());
         autoReapply.Tick += (_, _) => Track(RunReapplyAsync());
@@ -520,31 +522,22 @@ public sealed class ApplicationRuntimeService : IDisposable
 
                     if (e.Mode == PowerModes.Resume)
                     {
-                        if (Settings.Default.resumeCommandString != null && Settings.Default.resumeCommandString != "" && Settings.Default.resumePreset != "None")
+                        var preset = Settings.Default.resumePreset;
+                        var commands = _presets.GetCommands(preset);
+                        if (!string.IsNullOrWhiteSpace(commands))
                         {
-                            if (Settings.Default.resumePreset.Contains("PM - Eco"))
+                            Settings.Default.premadePreset = preset switch
                             {
-                                Settings.Default.premadePreset = 0;
-                                Settings.Default.resumeCommandString = PremadePresets.EcoPreset;
-                            }
-                            else if (Settings.Default.resumePreset.Contains("PM - Bal"))
-                            {
-                                Settings.Default.premadePreset = 1;
-                                Settings.Default.resumeCommandString = PremadePresets.BalPreset;
-                            }
-                            else if (Settings.Default.resumePreset.Contains("PM - Perf"))
-                            {
-                                Settings.Default.premadePreset = 2;
-                                Settings.Default.resumeCommandString = PremadePresets.PerformancePreset;
-                            }
-                            else if (Settings.Default.resumePreset.Contains("PM - Ext"))
-                            {
-                                Settings.Default.premadePreset = 3;
-                                Settings.Default.resumeCommandString = PremadePresets.ExtremePreset;
-                            }
-                            Settings.Default.CommandString = Settings.Default.resumeCommandString;
+                                "PM - Eco Preset" => 0,
+                                "PM - Balanced Preset" => 1,
+                                "PM - Performance Preset" => 2,
+                                "PM - Extreme Preset" => 3,
+                                _ => Settings.Default.premadePreset
+                            };
+                            Settings.Default.resumeCommandString = commands;
+                            Settings.Default.CommandString = commands;
                             Settings.Default.Save();
-                            await TranslatePresetAsync(Settings.Default.resumeCommandString, Settings.Default.resumePreset);
+                            await TranslatePresetAsync(commands, preset);
 
                             if (lastAppliedState != "resume") ToastNotification.ShowToastNotification("Resume Preset Applied!", $"Your resume preset settings have been applied!");
                             lastAppliedState = "resume";

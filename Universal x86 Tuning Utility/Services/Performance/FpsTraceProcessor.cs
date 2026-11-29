@@ -2,6 +2,7 @@ using Microsoft.Diagnostics.Tracing;
 using Microsoft.Diagnostics.Tracing.Session;
 using System;
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Threading;
 
 namespace Universal_x86_Tuning_Utility.Services.Performance
@@ -16,12 +17,18 @@ namespace Universal_x86_Tuning_Utility.Services.Performance
         private readonly ConcurrentDictionary<int, FrameTimestampBuffer> _frames = new();
         private readonly ConcurrentDictionary<int, double> _lastTimestamp = new();
         private TraceEventSession? _session;
+        private ETWTraceEventSource? _source;
         private Thread? _traceThread;
         private int _targetProcessId;
 
-        public double ElapsedMilliseconds => _session?.Source?.SessionStartTime is null
-            ? 0
-            : (DateTime.UtcNow - _session.Source.SessionStartTime.ToUniversalTime()).TotalMilliseconds;
+        public void Flush()
+        {
+            try { _session?.Flush(); }
+            catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or System.ComponentModel.Win32Exception or InvalidOperationException)
+            {
+                Serilog.Log.Debug(ex, "Could not flush the FPS trace");
+            }
+        }
 
         public int TargetProcessId
         {
@@ -34,9 +41,18 @@ namespace Universal_x86_Tuning_Utility.Services.Performance
             if (_session is not null)
                 return;
 
-            _session = new TraceEventSession($"UXTU-FPS-{Environment.ProcessId}") { StopOnDispose = true };
-            _session.EnableProvider(DxgiProvider, TraceEventLevel.Informational, ulong.MaxValue);
-            _session.EnableProvider(DxgKrnlProvider, TraceEventLevel.Informational, DxgKrnlPresentKeyword);
+            _session = new TraceEventSession($"UXTU-FPS-{Environment.ProcessId}-{Guid.NewGuid():N}") { StopOnDispose = true };
+            var source = _source = _session.Source;
+            source.Dynamic.All += OnEvent;
+            _session.EnableProvider(DxgiProvider, TraceEventLevel.Verbose, ulong.MaxValue);
+            try
+            {
+                _session.EnableProvider(DxgKrnlProvider, TraceEventLevel.Informational, DxgKrnlPresentKeyword);
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Debug(ex, "Kernel presentation events are unavailable");
+            }
             try
             {
                 _session.EnableProvider(Win32kProvider, TraceEventLevel.Verbose, Win32kGraphicsKeyword);
@@ -44,8 +60,11 @@ namespace Universal_x86_Tuning_Utility.Services.Performance
             catch
             {
             }
-            _session.Source.AllEvents += OnEvent;
-            _traceThread = new Thread(() => _session.Source.Process())
+            _traceThread = new Thread(() =>
+            {
+                try { source.Process(); }
+                catch (Exception ex) { Serilog.Log.Debug(ex, "FPS trace stopped"); }
+            })
             {
                 IsBackground = true,
                 Name = "UXTU FPS trace"
@@ -58,7 +77,7 @@ namespace Universal_x86_Tuning_Utility.Services.Performance
             if (processId <= 0 || !_frames.TryGetValue(processId, out FrameTimestampBuffer? buffer))
                 return default;
 
-            return buffer.Calculate(ElapsedMilliseconds);
+            return buffer.Calculate(Stopwatch.GetTimestamp() * 1000d / Stopwatch.Frequency);
         }
 
         public void ClearProcess(int processId)
@@ -87,18 +106,41 @@ namespace Universal_x86_Tuning_Utility.Services.Performance
                 return;
 
             FrameTimestampBuffer buffer = _frames.GetOrAdd(targetPid, _ => new FrameTimestampBuffer());
+            ulong chain = 0;
             if (isDxgi)
+            {
+                try
+                {
+                    var flags = data.PayloadByName("Flags");
+                    if ((Unsigned(flags) & 1) != 0) return;
+                    chain = Unsigned(data.PayloadByName("pIDXGISwapChain"));
+                }
+                catch (ArgumentException)
+                {
+                }
                 buffer.HasDxgiEvents = true;
+            }
             else if (buffer.HasDxgiEvents)
                 return;
 
-            double timestamp = data.TimeStampRelativeMSec;
+            double timestamp = data.TimeStampQPC * 1000d / Stopwatch.Frequency;
             if (_lastTimestamp.TryGetValue(targetPid, out double last) && timestamp - last < 0.2)
                 return;
 
             _lastTimestamp[targetPid] = timestamp;
-            buffer.Add(timestamp);
+            buffer.Add(timestamp, chain);
         }
+
+        private static ulong Unsigned(object? value) => value switch
+        {
+            ulong number => number,
+            long number => unchecked((ulong)number),
+            uint number => number,
+            int number => unchecked((uint)number),
+            UIntPtr pointer => pointer.ToUInt64(),
+            IntPtr pointer => unchecked((ulong)pointer.ToInt64()),
+            _ => 0
+        };
 
         public void Stop()
         {
@@ -106,7 +148,11 @@ namespace Universal_x86_Tuning_Utility.Services.Performance
             if (session is null)
                 return;
 
-            session.Source.AllEvents -= OnEvent;
+            if (_source != null)
+            {
+                _source.Dynamic.All -= OnEvent;
+                _source = null;
+            }
             session.Dispose();
             Thread? traceThread = Interlocked.Exchange(ref _traceThread, null);
             if (traceThread is not null && traceThread != Thread.CurrentThread)

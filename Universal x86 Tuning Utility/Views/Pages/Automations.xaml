@@ -4,6 +4,7 @@
       xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
       xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
       xmlns:vm="clr-namespace:Universal_x86_Tuning_Utility.ViewModels"
+      xmlns:loc="clr-namespace:Universal_x86_Tuning_Utility.Services"
       xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
       d:DataContext="{d:DesignInstance Type=vm:AutomationsViewModel, IsDesignTimeCreatable=False}"
       d:Background="{DynamicResource ApplicationBackgroundBrush}"
@@ -17,6 +18,9 @@
       UseLayoutRounding="True">
 
     <Page.Resources>
+        <DataTemplate x:Key="PresetLabel">
+            <TextBlock Text="{loc:Localise Value={Binding}, Only='None|PM - Eco Preset|PM - Balanced Preset|PM - Performance Preset|PM - Extreme Preset'}" />
+        </DataTemplate>
         <Style TargetType="{x:Type CheckBox}"
                BasedOn="{StaticResource DefaultCheckBoxStyle}">
             <Style.Triggers>
@@ -59,8 +63,7 @@
                                   MinWidth="150"
                                   Height="37"
                                   SelectedIndex="0"
-                                  ItemsSource="{Binding Presets}" SelectedItem="{Binding SelectedAcPreset, Mode=TwoWay}">
-                            <ComboBoxItem>None</ComboBoxItem>
+                                  ItemTemplate="{StaticResource PresetLabel}" ItemsSource="{Binding Presets}" SelectedItem="{Binding SelectedAcPreset, Mode=TwoWay}">
                         </ComboBox>
                         <ui:Button x:Name="btnChargeLoad"
                                    Width="44"
@@ -94,8 +97,7 @@
                                   MinWidth="150"
                                   Height="37"
                                   SelectedIndex="0"
-                                  ItemsSource="{Binding Presets}" SelectedItem="{Binding SelectedDcPreset, Mode=TwoWay}">
-                            <ComboBoxItem>None</ComboBoxItem>
+                                  ItemTemplate="{StaticResource PresetLabel}" ItemsSource="{Binding Presets}" SelectedItem="{Binding SelectedDcPreset, Mode=TwoWay}">
                         </ComboBox>
                         <ui:Button x:Name="btnDischargeLoad"
                                    Width="44"
@@ -129,8 +131,7 @@
                                   MinWidth="150"
                                   Height="37"
                                   SelectedIndex="0"
-                                  ItemsSource="{Binding Presets}" SelectedItem="{Binding SelectedResumePreset, Mode=TwoWay}">
-                            <ComboBoxItem>None</ComboBoxItem>
+                                  ItemTemplate="{StaticResource PresetLabel}" ItemsSource="{Binding Presets}" SelectedItem="{Binding SelectedResumePreset, Mode=TwoWay}">
                         </ComboBox>
                         <ui:Button x:Name="btnResumeLoad"
                                    Width="44"

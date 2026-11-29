@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -15,11 +15,11 @@
     <UseWindowsForms>True</UseWindowsForms>
     <SignAssembly>False</SignAssembly>
     <Copyright>© UXTU Team 2020 - 2026</Copyright>
-    <AssemblyVersion>26.3.1</AssemblyVersion>
-    <FileVersion>26.3.1</FileVersion>
+    <AssemblyVersion>26.3.2</AssemblyVersion>
+    <FileVersion>26.3.2</FileVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <SupportedOSPlatformVersion>10.0.22621.0</SupportedOSPlatformVersion>
-    <Version>26.3.1</Version>
+    <Version>26.3.2</Version>
     <AutoOcPath Condition="'$(AutoOcPath)' == ''">..\..\AutoOC\AutoOC\bin\Release\net10.0-windows\AutoOC.dll</AutoOcPath>
   </PropertyGroup>
 
@@ -153,9 +153,6 @@
     <Reference Include="AutoOC">
       <HintPath>$(AutoOcPath)</HintPath>
     </Reference>
-    <Reference Include="RTSSSharedMemoryNET">
-      <HintPath>Assets\RTSS\RTSSSharedMemoryNET.dll</HintPath>
-    </Reference>
   </ItemGroup>
 
   <ItemGroup>
@@ -190,12 +187,6 @@
     </None>
     <None Update="Assets\Intel\PawnIO\IntelMSR.bin">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="Assets\RTSS\RTSSHooks64.dll">
-      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-    </None>
-    <None Update="Assets\RTSS\RTSSSharedMemoryNET.dll">
-      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </None>
     <None Update="Assets\Stress-Test\AVX2 Stress Test.deps.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
@@ -465,9 +456,6 @@
     <None Update="Properties\Settings.settings">
       <Generator>SettingsSingleFileGenerator</Generator>
       <LastGenOutput>Settings.Designer.cs</LastGenOutput>
-    </None>
-    <None Update="RTSSSharedMemoryNET.dll">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
     <None Update="Assets\AMD\PawnIO\RyzenSMU.bin">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

@@ -47,8 +47,6 @@ public interface IAdaptiveControlState
     double NVCore { get; }
     double NVMem { get; }
     int AsusPowerIndex { get; }
-    bool IsRTSSEnabled { get; }
-    double FrameRateLimit { get; }
 }
 
 public interface IAdaptiveControlService
@@ -145,10 +143,6 @@ public sealed class AdaptiveControlService : IAdaptiveControlService
 
                     if (commandString != null && commandString != "") await _application.ApplyAsync(commandString, isAutoReapply: true);
                 }
-
-                if (RTSS.RTSSRunning() && state.IsRTSSEnabled == true) RTSS.setRTSSFPSLimit((int)state.FrameRateLimit);
-
-
             }
         }
         catch (Exception ex) { Serilog.Log.Error(ex, "Failed to apply adaptive settings"); }

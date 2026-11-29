@@ -28,9 +28,6 @@ namespace Universal_x86_Tuning_Utility.ViewModels
         private ObservableCollection<MenuItem> _trayMenuItems = new();
 
         [ObservableProperty]
-        private string _downloads = "Downloads: ";
-
-        [ObservableProperty]
         private bool _isDownloads;
 
         [ObservableProperty]
@@ -79,8 +76,12 @@ namespace Universal_x86_Tuning_Utility.ViewModels
             };
         }
 
-        private static NavigationViewItem CreateNavigationItem(string content, string tag, SymbolRegular icon, Type pageType) =>
-            new(content, icon, pageType) { TargetPageTag = tag };
+        private static NavigationViewItem CreateNavigationItem(string content, string tag, SymbolRegular icon, Type pageType)
+        {
+            var item = new NavigationViewItem(content, icon, pageType) { TargetPageTag = tag };
+            item.SetBinding(System.Windows.Controls.ContentControl.ContentProperty, new LocaliseExtension { Key = content }.CreateBinding());
+            return item;
+        }
 
         private void OnCultureChanged(object? sender, EventArgs e)
         {

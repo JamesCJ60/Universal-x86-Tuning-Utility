@@ -11,6 +11,7 @@
         Background="Transparent"
         ResizeMode="CanResize"
         Topmost="True"
+        ShowActivated="False"
         ShowInTaskbar="False"
         WindowStartupLocation="Manual"
         SizeToContent="Manual"
@@ -99,7 +100,7 @@
                             </Grid.ColumnDefinitions>
 
                             <TextBlock Grid.Column="0"
-                                       Text="{Binding CurrentFps}"
+                                       Text="{Binding CurrentFps, TargetNullValue=—}"
                                        FontSize="{Binding FpsFontSize}"
                                        FontWeight="Light"
                                        Foreground="{Binding PrimaryTextBrush}"
@@ -136,7 +137,7 @@
 
                             <TextBlock Grid.Row="0"
                                        Grid.Column="1"
-                                       Text="{Binding OnePercentLowFps, StringFormat={}{0} FPS}"
+                                       Text="{Binding OnePercentLowFps, TargetNullValue=—, StringFormat={}{0} FPS}"
                                        Style="{StaticResource ValueText}"
                                        HorizontalAlignment="Right"
                                        TextAlignment="Right" />
@@ -148,7 +149,7 @@
 
                             <TextBlock Grid.Row="1"
                                        Grid.Column="1"
-                                       Text="{Binding PointOnePercentLowFps, StringFormat={}{0} FPS}"
+                                       Text="{Binding PointOnePercentLowFps, TargetNullValue=—, StringFormat={}{0} FPS}"
                                        Style="{StaticResource ValueText}"
                                        HorizontalAlignment="Right"
                                        TextAlignment="Right" />
@@ -178,7 +179,7 @@
 
                             <TextBlock Grid.Row="0"
                                        Grid.Column="1"
-                                       Text="{Binding FrameTimeMs, StringFormat={}{0:0.0} ms}"
+                                       Text="{Binding FrameTimeMs, TargetNullValue=—, StringFormat={}{0:0.0} ms}"
                                        Style="{StaticResource ValueText}"
                                        HorizontalAlignment="Right"
                                        TextAlignment="Right" />
@@ -190,7 +191,7 @@
 
                             <TextBlock Grid.Row="1"
                                        Grid.Column="1"
-                                       Text="{Binding OnePercentFrameTimeMs, StringFormat={}{0:0.0} ms}"
+                                       Text="{Binding OnePercentFrameTimeMs, TargetNullValue=—, StringFormat={}{0:0.0} ms}"
                                        Style="{StaticResource ValueText}"
                                        HorizontalAlignment="Right"
                                        TextAlignment="Right" />
@@ -202,7 +203,7 @@
 
                             <TextBlock Grid.Row="2"
                                        Grid.Column="1"
-                                       Text="{Binding PointOnePercentFrameTimeMs, StringFormat={}{0:0.0} ms}"
+                                       Text="{Binding PointOnePercentFrameTimeMs, TargetNullValue=—, StringFormat={}{0:0.0} ms}"
                                        Style="{StaticResource ValueText}"
                                        HorizontalAlignment="Right"
                                        TextAlignment="Right" />
@@ -379,7 +380,7 @@
                                        Style="{StaticResource ValueText}" />
 
                             <TextBlock Grid.Column="4"
-                                       Text="{Binding GpuPowerWatts, StringFormat={}{0}W}"
+                                       Text="{Binding GpuPowerWatts, TargetNullValue=—, StringFormat={}{0}W}"
                                        Style="{StaticResource ValueText}" />
 
                             <TextBlock Grid.Column="5"

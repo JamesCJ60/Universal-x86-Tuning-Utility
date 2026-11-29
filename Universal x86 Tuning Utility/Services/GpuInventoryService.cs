@@ -23,8 +23,9 @@ namespace Universal_x86_Tuning_Utility.Services
                 if (_snapshot.HasValue)
                     return _snapshot.Value;
 
-                _snapshot = await Task.Run(ReadSnapshot).ConfigureAwait(false);
-                return _snapshot.Value;
+                var detected = await Task.Run(ReadSnapshot).ConfigureAwait(false);
+                if (detected != default) _snapshot = detected;
+                return detected;
             }
             finally
             {

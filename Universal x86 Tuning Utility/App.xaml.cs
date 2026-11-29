@@ -1,4 +1,4 @@
-﻿using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -62,7 +62,7 @@ namespace Universal_x86_Tuning_Utility
             return _host.Services.GetService(typeof(T)) as T;
         }
 
-        public static string version = "26.3.1";
+        public static string version = "26.3.2";
         private Mutex mutex;
         private const string MutexName = "UniversalX86TuningUtility";
 
@@ -78,7 +78,6 @@ namespace Universal_x86_Tuning_Utility
         private async void OnStartup(object sender, StartupEventArgs e)
         {
             Environment.CurrentDirectory = AppDomain.CurrentDomain.BaseDirectory;
-            LocalizationService.Initialize(Settings.Default.Language);
 
             Log.Logger = new LoggerConfiguration()
                 .MinimumLevel.ControlledBy(Scripts.Misc.DiagnosticLogger.LevelSwitch)
@@ -89,7 +88,16 @@ namespace Universal_x86_Tuning_Utility
                 )
                 .CreateLogger();
 
-            Scripts.Misc.DiagnosticLogger.ApplySettingsLevel();
+            try
+            {
+                LocalizationService.Initialize(Settings.Default.Language);
+                Scripts.Misc.DiagnosticLogger.ApplySettingsLevel();
+            }
+            catch (ConfigurationErrorsException ex)
+            {
+                HandleSettingsError(ex);
+                return;
+            }
 
             if (!IsVcRedistInstalled("x64") && !IsVcRedistInstalled("x86"))
             {
@@ -207,7 +215,6 @@ namespace Universal_x86_Tuning_Utility
                         services.AddSingleton<ISystemInformationService, SystemInformationService>();
                         services.AddSingleton<ViewModels.SystemInfoViewModel>();
                         services.AddSingleton<IGameLibraryService, GameLibraryService>();
-                        services.AddSingleton<IGamePerformanceService, GamePerformanceService>();
                         services.AddSingleton<ApplicationRuntimeService>();
                         services.AddSingleton<IGraphicsHardwareService, GraphicsHardwareService>();
                         services.AddSingleton<IPresetCommandBuilder, PresetCommandBuilder>();
@@ -259,9 +266,8 @@ namespace Universal_x86_Tuning_Utility
                 }
                 catch (ConfigurationErrorsException ex)
                 {
-                    string filename = ((ConfigurationErrorsException)ex.InnerException).Filename;
-                    File.Delete(filename);
-                    Settings.Default.Reload();
+                    HandleSettingsError(ex);
+                    return;
                 }
 
                 bool createdNew;
@@ -320,6 +326,36 @@ namespace Universal_x86_Tuning_Utility
                 Log.Logger.Fatal(ex, "Failed to build and start a host");
                 MessageBox.Show(ex.Message);
             }
+        }
+
+        private void HandleSettingsError(ConfigurationErrorsException ex)
+        {
+            Log.Error(ex, "Unable to read the application settings");
+            if (Application.Current != null && !string.IsNullOrEmpty(System.Globalization.CultureInfo.CurrentUICulture.Name))
+                LocalizationService.SetCulture(System.Globalization.CultureInfo.CurrentUICulture.Name, false);
+            string message = ex.Message;
+            for (Exception? cause = ex; cause != null; cause = cause.InnerException)
+            {
+                if (cause is not ConfigurationErrorsException error ||
+                    !string.Equals(Path.GetFileName(error.Filename), "user.config", StringComparison.OrdinalIgnoreCase) ||
+                    !File.Exists(error.Filename))
+                    continue;
+
+                string backup = $"{error.Filename}.{Guid.NewGuid():N}.bak";
+                try
+                {
+                    File.Move(error.Filename, backup);
+                    message = LocalizationService.Format("The settings could not be read. Open the application again to recreate them. The original file is at {0}.", backup);
+                }
+                catch (Exception moveError) when (moveError is IOException or UnauthorizedAccessException)
+                {
+                    Log.Error(moveError, "Unable to preserve the damaged settings file");
+                    message = LocalizationService.Format("The settings could not be read. Rename {0} and open the application again.", error.Filename);
+                }
+                break;
+            }
+            MessageBox.Show(message, LocalizationService.Get("Unable to load settings"), MessageBoxButton.OK, MessageBoxImage.Warning);
+            Shutdown();
         }
 
         private async Task RunPostStartupTasksAsync()

@@ -168,7 +168,7 @@ namespace Universal_x86_Tuning_Utility.Services
                 else if (type == 30) DDRType = "LPDDR4";
                 else if (type == 34) DDRType = "DDR5";
                 else if (type == 35) DDRType = "LPDDR5";
-                else DDRType = $"Unknown ({type})";
+                else DDRType = LocalizationService.Format("Unknown ({0})", type);
 
                 information.RAMText = $"{capacity} GB {DDRType} @ {speed} MT/s";
                 information.RAMProducerText = producer;
@@ -197,7 +197,7 @@ namespace Universal_x86_Tuning_Utility.Services
             {
                 information.HealthText = $"{(GetSystemInfo.GetBatteryHealth() * 100).ToString("0.##")}%";
                 information.CycleText = $"{GetSystemInfo.GetBatteryCycle()}";
-                information.CapcityText = $"Full Charge: {GetSystemInfo.ReadFullChargeCapacity()} mAh | Design: {GetSystemInfo.ReadDesignCapacity()} mAh";
+                information.CapcityText = LocalizationService.Format("Full Charge: {0} mAh | Design: {1} mAh", GetSystemInfo.ReadFullChargeCapacity(), GetSystemInfo.ReadDesignCapacity());
 
                 information.ChargeRateText = $"{(GetSystemInfo.GetBatteryRate() / 1000).ToString("0.##")}W";
 

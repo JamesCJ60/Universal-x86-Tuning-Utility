@@ -4,6 +4,7 @@
       xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
       xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
       xmlns:vm="clr-namespace:Universal_x86_Tuning_Utility.ViewModels"
+      xmlns:loc="clr-namespace:Universal_x86_Tuning_Utility.Services"
       xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
       d:DataContext="{d:DesignInstance Type=vm:AdaptiveViewModel, IsDesignTimeCreatable=False}"
       d:Background="{DynamicResource ApplicationBackgroundBrush}"
@@ -17,6 +18,9 @@
       UseLayoutRounding="True">
 
     <Page.Resources>
+        <DataTemplate x:Key="PresetLabel">
+            <TextBlock Text="{loc:Localise Value={Binding}, Only='Default'}" />
+        </DataTemplate>
         <Style TargetType="{x:Type CheckBox}"
                BasedOn="{StaticResource DefaultCheckBoxStyle}">
             <Setter Property="VerticalAlignment" Value="Center" />
@@ -50,7 +54,7 @@
             <DockPanel Grid.Row="1" Margin="0,9,18,0">
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" HorizontalAlignment="Left">
                     <TextBlock FontSize="17" FontWeight="Medium" Margin="0,0,12,0" VerticalAlignment="Center">Games/Apps:</TextBlock>
-                    <ComboBox Width="225" Name="cbxPowerPreset" Height="37" ItemsSource="{Binding PowerPresetOptions}" SelectedItem="{Binding SelectedPresetName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"></ComboBox>
+                    <ComboBox Width="225" Name="cbxPowerPreset" Height="37" ItemTemplate="{StaticResource PresetLabel}" ItemsSource="{Binding PowerPresetOptions}" SelectedItem="{Binding SelectedPresetName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"></ComboBox>
                     <ui:Button  HorizontalAlignment="Right" VerticalAlignment="Center" Height="37" DockPanel.Dock="Bottom" Width="50" Name="btnReloadApps" ToolTip="Updates dropdown list with games/apps" Margin="9,0,0,0" Command="{Binding ReloadGamesCommand}">
                         <ui:SymbolIcon Symbol="ArrowSync20" FontSize="24"/>
                     </ui:Button>
@@ -69,7 +73,7 @@
                 <ui:Button HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,9,9" Height="40" DockPanel.Dock="Bottom" Width="185" Name="btnStart" IsEnabled="{Binding CanStart}" Command="{Binding ToggleAdaptiveCommand}">
                     <StackPanel Orientation="Horizontal">
                         <ui:SymbolIcon Name="siStartIcon" Symbol="{Binding StartIconSymbol}" FontSize="24"/>
-                        <TextBlock Name="tbxStartText" VerticalAlignment="Center" Margin="9,0,0,0" Text="{Binding StartTextText}"></TextBlock>
+                        <TextBlock Name="tbxStartText" VerticalAlignment="Center" Margin="9,0,0,0" Text="{loc:Localise Value={Binding StartTextText}}"></TextBlock>
                     </StackPanel>
                 </ui:Button>
             </StackPanel>
@@ -730,52 +734,6 @@ Icon="{ui:SymbolIcon Power20}" Margin="0,8,15,0" Visibility="{Binding AsusPowerV
                         </ui:CardControl.Header>
                     </ui:CardControl>
 
-                    <ui:CardExpander Name="sdRTSS" Visibility="Collapsed"
-IsEnabled="True"
-IsExpanded="False"
-Icon="{ui:SymbolIcon Pulse20}" Margin="0,8,15,0">
-                        <ui:CardExpander.Header>
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                    <TextBlock
-                FontSize="14"
-                FontWeight="Medium"
-                Text="Static RTSS Frame Rate" />
-                                    <TextBlock
-                FontSize="12"
-                Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                Text="Provides the ability to set a custom RTSS frame limit."/>
-                                </StackPanel>
-
-                                <StackPanel Orientation="Horizontal" Grid.Column="1">
-                                    <ui:ToggleSwitch Name="tsRTSS" Margin="0,0,9,0" IsChecked="{Binding IsRTSSEnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-                                </StackPanel>
-                            </Grid>
-                        </ui:CardExpander.Header>
-
-                        <StackPanel>
-                            <StackPanel Margin="0,-8,0,0">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock FontWeight="DemiBold" FontSize="13" Foreground="{DynamicResource TextFillColorPrimaryBrush}">RTSS Frame Limit (FPS)</TextBlock>
-                                    <ui:SymbolIcon Symbol="Info20" Margin="6,0,0,-2" Foreground="{DynamicResource TextFillColorPrimaryBrush}" ToolTip="Controls the set FPS limit in RTSS" VerticalAlignment="Bottom" />
-                                </StackPanel>
-
-                                <Grid Margin="0,8,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="150" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <ui:NumberBox Name="nudRTSS" Value="{Binding FrameRateLimit, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Maximum="999" Minimum="0" Grid.Column="0" SmallChange="2" MaxDecimalPlaces="0"/>
-                                    <Slider Name="sdRTSSLim" Maximum="999" Minimum="0" Grid.Column="1" Margin="12,0,0,0" TickFrequency="2" VerticalAlignment="Center" IsSnapToTickEnabled="True" TouchDown="SizeSlider_TouchDown" Value="{Binding ElementName=nudRTSS, Path=Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-                                </Grid>
-                            </StackPanel>
-
-                        </StackPanel>
-                    </ui:CardExpander>
 
                     <TextBlock Name="tbLog" Margin="0,9,0,0"></TextBlock>
                 </StackPanel>

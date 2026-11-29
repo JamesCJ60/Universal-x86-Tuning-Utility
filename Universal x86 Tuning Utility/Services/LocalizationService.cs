@@ -347,6 +347,9 @@ namespace Universal_x86_Tuning_Utility.Services
 
         private static string FindSource(string value)
         {
+            if (Catalogues.TryGetValue("en-GB", out var sourceCatalogue) && sourceCatalogue.ContainsKey(value))
+                return value;
+
             foreach (var catalogue in Catalogues.Values)
             {
                 foreach (var entry in catalogue)

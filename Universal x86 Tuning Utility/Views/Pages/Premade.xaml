@@ -4,6 +4,7 @@
       xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
       xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
       xmlns:vm="clr-namespace:Universal_x86_Tuning_Utility.ViewModels"
+      xmlns:loc="clr-namespace:Universal_x86_Tuning_Utility.Services"
       xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
       d:DataContext="{d:DesignInstance Type=vm:PremadePresetsViewModel, IsDesignTimeCreatable=False}"
       d:Background="{DynamicResource ApplicationBackgroundBrush}"
@@ -46,7 +47,7 @@
             <TextBlock x:Name="tbxMessage"
                        FontSize="26"
                        FontWeight="Medium"
-                       Text="{Binding Title}" />
+                       Text="{loc:Localise Value={Binding Title}}" />
             <TextBlock Margin="0,4,0,0"
                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                        Text="Choose a tuning profile and review the commands before applying it."
@@ -85,7 +86,7 @@
                                    Margin="0,-3,0,0"
                                    FontSize="20"
                                    FontWeight="DemiBold"
-                                   Text="{Binding PresetName}" />
+                                   Text="{loc:Localise Value={Binding PresetName}}" />
 
                         <ui:Badge x:Name="bdgCertified"
                                   Width="150"
@@ -99,7 +100,7 @@
                                    Margin="0,8,0,0"
                                    FontSize="14"
                                    LineHeight="19"
-                                   Text="{Binding Description}"
+                                   Text="{loc:Localise Value={Binding Description}}"
                                    TextWrapping="Wrap" />
                     </StackPanel>
 

@@ -132,7 +132,7 @@ namespace Universal_x86_Tuning_Utility.Services
             });
         }
 
-        public void ShowOverlay()
+        public void ShowOverlay(bool preview = false)
         {
             ThrowIfDisposed();
 
@@ -141,7 +141,7 @@ namespace Universal_x86_Tuning_Utility.Services
                 OverlayOptions options =
                     _settingsStore.Current;
 
-                if (!options.Enabled)
+                if (!options.Enabled && !preview)
                     return;
 
                 EnsureWindow();
@@ -151,13 +151,8 @@ namespace Universal_x86_Tuning_Utility.Services
                 _viewModel!.SetContentVisible(true);
                 _viewModel.StartMonitoring();
 
-                if (_window!.IsVisible)
-                {
-                    _window.Activate();
-                    return;
-                }
-
-                _window.Show();
+                if (!_window!.IsVisible)
+                    _window.Show();
             });
         }
 
@@ -198,10 +193,11 @@ namespace Universal_x86_Tuning_Utility.Services
                 if (!options.Enabled)
                     return;
 
-                EnsureWindow();
-
                 if (_window?.IsVisible != true)
-                    _window!.Show();
+                {
+                    ShowOverlay();
+                    return;
+                }
 
                 _contentsVisible = !_contentsVisible;
 

@@ -62,34 +62,46 @@ namespace Universal_x86_Tuning_Utility.Services.Performance
             {
                 _processor = new FpsTraceProcessor();
                 _processor.Start();
-                _cancellation = new CancellationTokenSource();
-                _samplingTask = Task.Run(() => SampleAsync(_cancellation.Token));
             }
             catch (Exception ex)
             {
-                _processor?.Dispose();
+                try { _processor?.Dispose(); }
+                catch (Exception cleanupError) { DiagnosticLogger.LogError(cleanupError, "Failed to close the ETW FPS monitor"); }
                 _processor = null;
                 DiagnosticLogger.LogError(ex, "Failed to start the ETW FPS monitor");
+                return;
             }
+
+            _cancellation = new CancellationTokenSource();
+            var token = _cancellation.Token;
+            var processor = _processor!;
+            _samplingTask = Task.Run(() => SampleAsync(processor, token), token);
         }
 
-        private async Task SampleAsync(CancellationToken cancellationToken)
+        private async Task SampleAsync(FpsTraceProcessor processor, CancellationToken cancellationToken)
         {
-            using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(500));
+            using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(250));
             while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
             {
                 int processId = GetForegroundProcessId();
-                FpsTraceProcessor? processor = _processor;
-                if (processor is null)
-                    return;
-
+                if (processId == 0 || processId == Environment.ProcessId)
+                    processId = processor.TargetProcessId;
+                int previous = processor.TargetProcessId;
                 processor.TargetProcessId = processId;
+                if (previous != processId)
+                    processor.ClearProcess(previous);
+
+                processor.Flush();
                 FrameStatistics statistics = processor.GetStatistics(processId);
+
                 if (statistics.Fps <= 0 || !TryGetProcessDetailsCached(processId, out string name, out string path))
                 {
                     Volatile.Write(ref _latest, FpsMetricsSnapshot.Empty);
                     continue;
                 }
+
+                if (cancellationToken.IsCancellationRequested)
+                    return;
 
                 Volatile.Write(ref _latest, new FpsMetricsSnapshot
                 {
@@ -184,7 +196,8 @@ namespace Universal_x86_Tuning_Utility.Services.Performance
                 if (process.HasExited)
                     return false;
                 name = process.ProcessName;
-                path = process.MainModule?.FileName ?? string.Empty;
+                try { path = process.MainModule?.FileName ?? string.Empty; }
+                catch (System.ComponentModel.Win32Exception) { }
                 return true;
             }
             catch
@@ -201,6 +214,9 @@ namespace Universal_x86_Tuning_Utility.Services.Performance
                     return;
 
                 _cancellation?.Cancel();
+                try { _samplingTask?.GetAwaiter().GetResult(); }
+                catch (OperationCanceledException) { }
+                catch (Exception ex) { DiagnosticLogger.LogError(ex, "FPS monitoring stopped unexpectedly"); }
                 _processor?.Dispose();
                 _processor = null;
                 _cancellation?.Dispose();

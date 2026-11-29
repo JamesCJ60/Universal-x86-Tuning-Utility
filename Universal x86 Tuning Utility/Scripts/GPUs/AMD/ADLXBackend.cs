@@ -14,7 +14,6 @@ namespace Universal_x86_Tuning_Utility.Scripts.GPUs.AMD
         [DllImport(PerfMetrics, CallingConvention = CallingConvention.Cdecl)] public static extern int GetFPSData();
         [DllImport(PerfMetrics, CallingConvention = CallingConvention.Cdecl)] public static extern int GetGPUMetrics(int GPU, int Sensor);
 
-        [DllImport(GraphSettings, CallingConvention = CallingConvention.Cdecl)] public static extern int SetFPSLimit(int GPU, bool isEnabled, int FPS);
         [DllImport(GraphSettings, CallingConvention = CallingConvention.Cdecl)] public static extern int SetAntiLag(int GPU, bool isEnabled);
         [DllImport(GraphSettings, CallingConvention = CallingConvention.Cdecl)] public static extern int SetBoost(int GPU, bool isEnabled, int percent);
         [DllImport(GraphSettings, CallingConvention = CallingConvention.Cdecl)] public static extern int SetRSR(bool isEnabled);

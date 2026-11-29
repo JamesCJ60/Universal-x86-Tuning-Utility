@@ -1,5 +1,6 @@
 using System;
 using System.Buffers;
+using System.Collections.Generic;
 
 namespace Universal_x86_Tuning_Utility.Services.Performance
 {
@@ -11,16 +12,30 @@ namespace Universal_x86_Tuning_Utility.Services.Performance
         private int _nextIndex;
         private int _count;
 
+        private readonly ulong[] _chains = new ulong[Capacity];
+        private readonly Dictionary<ulong, int> _chainCounts = new();
+
         public bool HasDxgiEvents { get; set; }
 
-        public void Add(double timestampMs)
+        public void Add(double timestampMs, ulong chain = 0)
         {
             lock (_sync)
             {
                 _timestamps[_nextIndex] = timestampMs;
+                _chains[_nextIndex] = chain;
                 _nextIndex = (_nextIndex + 1) % Capacity;
                 if (_count < Capacity)
                     _count++;
+            }
+        }
+
+        public void Clear()
+        {
+            lock (_sync)
+            {
+                _nextIndex = 0;
+                _count = 0;
+                HasDxgiEvents = false;
             }
         }
 
@@ -28,12 +43,13 @@ namespace Universal_x86_Tuning_Utility.Services.Performance
         {
             lock (_sync)
             {
-                if (_count < 2)
+                if (_count < 2 || nowMs - _timestamps[(_nextIndex + Capacity - 1) % Capacity] > 1500)
                     return default;
 
                 double[] rented = ArrayPool<double>.Shared.Rent(_count - 1);
                 try
                 {
+                    ulong primary = PrimarySwapChain(nowMs);
                     int intervalCount = 0;
                     double recentTotal = 0;
                     int recentCount = 0;
@@ -41,7 +57,9 @@ namespace Universal_x86_Tuning_Utility.Services.Performance
 
                     for (int i = 0; i < _count; i++)
                     {
-                        double current = GetChronological(i);
+                        int index = ((_count == Capacity ? _nextIndex : 0) + i) % Capacity;
+                        if (primary != 0 && _chains[index] != primary) continue;
+                        double current = _timestamps[index];
                         if (current < nowMs - 5000)
                             continue;
 
@@ -76,7 +94,8 @@ namespace Universal_x86_Tuning_Utility.Services.Performance
                         1000d / onePercentFrameTime,
                         onePercentFrameTime,
                         1000d / pointOnePercentFrameTime,
-                        pointOnePercentFrameTime);
+                        pointOnePercentFrameTime,
+                        primary);
                 }
                 finally
                 {
@@ -85,10 +104,26 @@ namespace Universal_x86_Tuning_Utility.Services.Performance
             }
         }
 
-        private double GetChronological(int index)
+        private ulong PrimarySwapChain(double nowMs)
         {
-            int oldest = _count == Capacity ? _nextIndex : 0;
-            return _timestamps[(oldest + index) % Capacity];
+            _chainCounts.Clear();
+            ulong primary = 0;
+            int highest = 0;
+            for (int i = 0; i < _count; i++)
+            {
+                int index = (_nextIndex + Capacity - 1 - i) % Capacity;
+                if (_timestamps[index] < nowMs - 500) break;
+                ulong chain = _chains[index];
+                if (chain == 0) continue;
+                _chainCounts.TryGetValue(chain, out int count);
+                _chainCounts[chain] = ++count;
+                if (count > highest)
+                {
+                    highest = count;
+                    primary = chain;
+                }
+            }
+            return primary;
         }
 
         private static double AverageSlowest(double[] sorted, int count, double percentile)
@@ -107,5 +142,6 @@ namespace Universal_x86_Tuning_Utility.Services.Performance
         double OnePercentLowFps,
         double OnePercentFrameTimeMs,
         double PointOnePercentLowFps,
-        double PointOnePercentFrameTimeMs);
+        double PointOnePercentFrameTimeMs,
+        ulong SwapChainAddress = 0);
 }

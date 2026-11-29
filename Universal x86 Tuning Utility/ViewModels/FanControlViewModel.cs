@@ -50,7 +50,7 @@ public partial class FanControlViewModel : PageViewModel
                 if (!_timer.IsEnabled || IsDisposed) return;
                 var speed = Interpolate(temperature);
                 if (_fan.IsEnabled) _fan.SetSpeed(speed);
-                Status = $"Enabled - {speed}% - {temperature}°C";
+                Status = LocalizationService.Format("Enabled - {0}% - {1}°C", speed, temperature);
             }
             catch (Exception error) { _timer.Stop(); Status = error.Message; }
             finally { _reading = false; }

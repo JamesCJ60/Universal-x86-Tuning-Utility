@@ -204,7 +204,7 @@ namespace Universal_x86_Tuning_Utility.Views.Pages
         private void PreviewButton_Click(object sender, RoutedEventArgs e)
         {
             if (SaveOptions())
-                _overlay.ShowOverlay();
+                _overlay.ShowOverlay(preview: true);
         }
 
         private void HideButton_Click(object sender, RoutedEventArgs e)

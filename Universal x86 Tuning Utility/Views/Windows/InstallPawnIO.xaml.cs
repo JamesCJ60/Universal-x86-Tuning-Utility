@@ -33,16 +33,6 @@ namespace Universal_x86_Tuning_Utility.Views.Windows
 
             ToggleButton.Content = LocalizationService.Get("Install Driver");
             CloseButton.Content = LocalizationService.Get("Cancel");
-
-            tbxInfo.Text = LocalizationService.Get(
-            "This application requires the PawnIO driver to access supported low-level hardware features.\n\n" +
-            "The driver will be downloaded and installed silently in the background.\n\n" +
-            "PawnIO installer notice:\n\n" +
-            "PawnIO is provided 'as is' without warranty of any kind, either express or implied. Use at your own risk. " +
-            "The authors are not liable for any damages arising from the use of this software.\n\n" +
-            "All rights reserved.\n" +
-            "This installer can be redistributed unmodified.\n" +
-            "Copyright © 2026 namazso <admin@namazso.eu>");
         }
 
         protected override void OnClosed(EventArgs e)

@@ -37,7 +37,7 @@ namespace Universal_x86_Tuning_Utility.ViewModels
         private DateTime _nextGraphUpdateUtc = DateTime.MinValue;
         private DateTime _nextDisplayUpdateUtc = DateTime.MinValue;
         private OverlayOptions _options = new();
-        private int _isUpdating;
+        private Task<HardwareMetricsSnapshot>? _hardwareRead;
         private bool _disposed;
 
         [ObservableProperty] private Visibility _contentVisibility = Visibility.Visible;
@@ -51,16 +51,16 @@ namespace Universal_x86_Tuning_Utility.ViewModels
         [ObservableProperty] private bool _showMemory = true;
         [ObservableProperty] private bool _showBattery = true;
         [ObservableProperty] private bool _showGraphs = true;
-        [ObservableProperty] private int _currentFps;
-        [ObservableProperty] private int _onePercentLowFps;
-        [ObservableProperty] private int _pointOnePercentLowFps;
-        [ObservableProperty] private double _frameTimeMs;
-        [ObservableProperty] private double _onePercentFrameTimeMs;
-        [ObservableProperty] private double _pointOnePercentFrameTimeMs;
+        [ObservableProperty] private int? _currentFps;
+        [ObservableProperty] private int? _onePercentLowFps;
+        [ObservableProperty] private int? _pointOnePercentLowFps;
+        [ObservableProperty] private double? _frameTimeMs;
+        [ObservableProperty] private double? _onePercentFrameTimeMs;
+        [ObservableProperty] private double? _pointOnePercentFrameTimeMs;
         [ObservableProperty] private string _graphicsApi = "N/A";
         [ObservableProperty] private int _gpuTemperature;
         [ObservableProperty] private int _gpuUsage;
-        [ObservableProperty] private int _gpuPowerWatts;
+        [ObservableProperty] private int? _gpuPowerWatts;
         [ObservableProperty] private int _gpuClockMhz;
         [ObservableProperty] private double _gpuMemoryUsedGb;
         [ObservableProperty] private double _gpuMemoryTotalGb;
@@ -124,8 +124,8 @@ namespace Universal_x86_Tuning_Utility.ViewModels
         public double GraphStrokeThickness => 1.5;
         public double MemoryBarWidth => BaseMemoryBarWidth;
         public double MemoryBarHeight => 8;
-        public int ZeroPointOnePercentLowFps => PointOnePercentLowFps;
-        public double ZeroPointOnePercentFrameTimeMs => PointOnePercentFrameTimeMs;
+        public int? ZeroPointOnePercentLowFps => PointOnePercentLowFps;
+        public double? ZeroPointOnePercentFrameTimeMs => PointOnePercentFrameTimeMs;
         public PointCollection ZeroPointOnePercentFrameTimePoints => PointOnePercentFrameTimePoints;
         public string GpuMemoryText => $"{GpuMemoryUsedGb:0.0} / {GpuMemoryTotalGb:0.0} GB";
         public string SystemMemoryText => $"{SystemMemoryUsedGb:0.0} / {SystemMemoryTotalGb:0.0} GB";
@@ -260,18 +260,27 @@ namespace Universal_x86_Tuning_Utility.ViewModels
                 StopMonitoring();
         }
 
-        private async void UpdateMetrics(object? sender, EventArgs e)
+        private void UpdateMetrics(object? sender, EventArgs e)
         {
-            if (_disposed || Interlocked.Exchange(ref _isUpdating, 1) != 0)
+            if (_disposed)
                 return;
 
             try
             {
                 DateTime now = DateTime.UtcNow;
-                if (now >= _nextHardwareUpdateUtc)
+                if (_hardwareRead?.IsCompleted == true)
                 {
-                    _lastHardware = await Task.Run(_hardware.ReadSnapshot);
+                    var completed = _hardwareRead;
+                    _hardwareRead = null;
+                    if (completed.IsCompletedSuccessfully)
+                        _lastHardware = completed.Result;
+                    else if (completed.IsFaulted)
+                        Serilog.Log.Debug(completed.Exception, "Overlay hardware reading failed");
+                }
+                if (_hardwareRead == null && now >= _nextHardwareUpdateUtc && (ShowGpu || ShowCpu || ShowBattery || ShowMemory))
+                {
                     _nextHardwareUpdateUtc = now.AddSeconds(1);
+                    _hardwareRead = Task.Run(_hardware.ReadSnapshot);
                 }
 
                 HardwareMetricsSnapshot hardware = _lastHardware;
@@ -284,12 +293,12 @@ namespace Universal_x86_Tuning_Utility.ViewModels
                     _nextDisplayUpdateUtc = now.AddSeconds(1);
                 }
 
-                CurrentFps = fps.Fps;
-                OnePercentLowFps = fps.OnePercentLowFps;
-                PointOnePercentLowFps = fps.PointOnePercentLowFps;
-                FrameTimeMs = fps.FrameTimeMs;
-                OnePercentFrameTimeMs = fps.OnePercentFrameTimeMs;
-                PointOnePercentFrameTimeMs = fps.PointOnePercentFrameTimeMs;
+                CurrentFps = fps.IsAvailable ? fps.Fps : null;
+                OnePercentLowFps = fps.IsAvailable ? fps.OnePercentLowFps : null;
+                PointOnePercentLowFps = fps.IsAvailable ? fps.PointOnePercentLowFps : null;
+                FrameTimeMs = fps.IsAvailable ? fps.FrameTimeMs : null;
+                OnePercentFrameTimeMs = fps.IsAvailable ? fps.OnePercentFrameTimeMs : null;
+                PointOnePercentFrameTimeMs = fps.IsAvailable ? fps.PointOnePercentFrameTimeMs : null;
                 GraphicsApi = fps.GraphicsApi;
                 GpuTemperature = hardware.GpuTemperature;
                 GpuUsage = hardware.GpuUsage;
@@ -313,17 +322,18 @@ namespace Universal_x86_Tuning_Utility.ViewModels
 
                 if (ShowGraphs && now >= _nextGraphUpdateUtc)
                 {
-                    if (ShowFrameTimes)
+                    if (ShowFrameTimes && fps.IsAvailable)
                     {
-                        Add(_frameTimes, FrameTimeMs);
-                        Add(_onePercentFrameTimes, OnePercentFrameTimeMs);
-                        Add(_pointOnePercentFrameTimes, PointOnePercentFrameTimeMs);
+                        Add(_frameTimes, fps.FrameTimeMs);
+                        Add(_onePercentFrameTimes, fps.OnePercentFrameTimeMs);
+                        Add(_pointOnePercentFrameTimes, fps.PointOnePercentFrameTimeMs);
                         UpdateFrameTimeGraph();
                     }
 
                     if (ShowGpu || ShowCpu)
                     {
-                        Add(_gpuPower, GpuPowerWatts);
+                        if (GpuPowerWatts is int watts)
+                            Add(_gpuPower, watts);
                         Add(_cpuPower, CpuPowerWatts);
                         UpdatePowerGraph();
                     }
@@ -333,10 +343,6 @@ namespace Universal_x86_Tuning_Utility.ViewModels
             }
             catch
             {
-            }
-            finally
-            {
-                Interlocked.Exchange(ref _isUpdating, 0);
             }
         }
 

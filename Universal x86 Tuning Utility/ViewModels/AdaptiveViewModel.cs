@@ -142,12 +142,6 @@ namespace Universal_x86_Tuning_Utility.ViewModels
         [ObservableProperty]
         private int _asusPowerIndex = 0;
 
-        [ObservableProperty]
-        private bool _isRTSSEnabled = false;
-
-        [ObservableProperty]
-        private double _frameRateLimit = 0;
-
         [ObservableProperty] private int _windowsBoostModeIndex = 0;
         [ObservableProperty] private bool _isWindowsMinStateEnabled = false;
         [ObservableProperty] private double _windowsMinState = 5;
@@ -166,6 +160,7 @@ namespace Universal_x86_Tuning_Utility.ViewModels
         private readonly IAdaptiveControlService _control;
         private AdaptiveReadings _readings = new(0, 0, 0, 0, 0, 0, 0);
         private readonly IPresetApplicationService _application;
+
         private readonly IUserInteractionService _interaction;
         private Task _updateTask = Task.CompletedTask;
         private async void adaptive_Tick(object sender, EventArgs e)

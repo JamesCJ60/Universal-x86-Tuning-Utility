@@ -2,6 +2,8 @@
       xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+      xmlns:app="clr-namespace:Universal_x86_Tuning_Utility"
+      xmlns:loc="clr-namespace:Universal_x86_Tuning_Utility.Services"
       xmlns:vm="clr-namespace:Universal_x86_Tuning_Utility.ViewModels"
       xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
       xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
@@ -62,8 +64,9 @@
                                    TextWrapping="Wrap" />
 
                         <TextBlock FontSize="18"
-                                   Foreground="#B7FFFFFF"
-                                   Text="V26.3.1 Stable" />
+                                   Foreground="#B7FFFFFF">
+                            <Run Text="{Binding Source={x:Static app:App.version}, Mode=OneWay, StringFormat='V{0} '}" /><Run Text="{loc:Localise Key=Stable}" />
+                        </TextBlock>
 
                         <ui:Button x:Name="btnPremade"
                                    Height="36"

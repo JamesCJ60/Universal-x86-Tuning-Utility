@@ -1,4 +1,5 @@
 using LibreHardwareMonitor.Hardware;
+using Universal_x86_Tuning_Utility.Scripts;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -24,7 +25,7 @@ namespace Universal_x86_Tuning_Utility.Services
         public int CpuClockMhz { get; init; }
         public int GpuTemperature { get; init; }
         public int GpuUsage { get; init; }
-        public int GpuPowerWatts { get; init; }
+        public int? GpuPowerWatts { get; init; }
         public int GpuClockMhz { get; init; }
         public double GpuMemoryUsedGb { get; init; }
         public double GpuMemoryTotalGb { get; init; }
@@ -53,6 +54,8 @@ namespace Universal_x86_Tuning_Utility.Services
         private HardwareMonitoringCategory _activeCategories;
         private DateTime _lastUpdateUtc = DateTime.MinValue;
         private long _nextLeaseId;
+        private IHardware? _apuGraphics;
+        private int _physicalCoreCount;
         private bool _disposed;
 
         public IDisposable Acquire(HardwareMonitoringCategory categories)
@@ -96,7 +99,9 @@ namespace Universal_x86_Tuning_Utility.Services
                     CpuClockMhz = Round(ReadAverage(cpu, SensorType.Clock, "Core")),
                     GpuTemperature = Round(ReadFirstValue(gpu, SensorType.Temperature, "GPU Core", "Core")),
                     GpuUsage = Round(ReadFirstValue(gpu, SensorType.Load, "GPU Core", "Core")),
-                    GpuPowerWatts = Round(ReadFirstValue(gpu, SensorType.Power, "GPU Package", "GPU Power", "Core")),
+                    GpuPowerWatts = gpu != null && gpu == _apuGraphics
+                        ? EstimateApuGraphicsPower(cpu, gpu, _physicalCoreCount)
+                        : Round(ReadFirstValue(gpu, SensorType.Power, "GPU Package", "GPU Power", "Core")),
                     GpuClockMhz = Round(ReadFirstValue(gpu, SensorType.Clock, "GPU Core", "Core")),
                     GpuMemoryUsedGb = gpuMemoryUsedMb / 1024d,
                     GpuMemoryTotalGb = gpuMemoryTotalMb / 1024d,
@@ -139,11 +144,16 @@ namespace Universal_x86_Tuning_Utility.Services
             foreach (HardwareMonitoringCategory lease in _leases.Values)
                 requested |= lease;
 
+            bool monitorApu = requested.HasFlag(HardwareMonitoringCategory.Gpu) && Family.TYPE == Family.ProcessorType.Amd_Apu;
+            if (monitorApu)
+                requested |= HardwareMonitoringCategory.Cpu;
+
             if (requested == _activeCategories)
                 return;
 
             _computer?.Close();
             _computer = null;
+            _apuGraphics = null;
             _activeCategories = requested;
             _lastUpdateUtc = DateTime.MinValue;
 
@@ -158,6 +168,12 @@ namespace Universal_x86_Tuning_Utility.Services
                 IsBatteryEnabled = requested.HasFlag(HardwareMonitoringCategory.Battery)
             };
             _computer.Open();
+            var gpu = monitorApu ? FindPreferredGpu() : null;
+            if (gpu?.HardwareType == HardwareType.GpuAmd && IsIntegratedRadeon(gpu.Identifier.ToString()))
+            {
+                _apuGraphics = gpu;
+                _physicalCoreCount = ReadPhysicalCoreCount();
+            }
         }
 
         private void UpdateHardware()
@@ -190,6 +206,109 @@ namespace Universal_x86_Tuning_Utility.Services
                 ?? _computer.Hardware.FirstOrDefault(hardware => hardware.HardwareType == HardwareType.GpuAmd)
                 ?? _computer.Hardware.FirstOrDefault(hardware => hardware.HardwareType == HardwareType.GpuIntel);
         }
+
+        private static bool IsIntegratedRadeon(string identifier)
+        {
+            const string prefix = "/gpu-amd/";
+            const int integrated = 2;
+            if (!identifier.StartsWith(prefix, StringComparison.Ordinal) ||
+                !int.TryParse(identifier.AsSpan(prefix.Length), out int index))
+                return false;
+
+            try
+            {
+                if (ADL2_Main_Control_Create(Allocate, 1, out IntPtr context) != 0)
+                    return false;
+                try
+                {
+                    return ADL2_Adapter_ASICFamilyType_Get(context, index, out int types, out int valid) == 0 &&
+                        (types & valid & integrated) != 0;
+                }
+                finally { ADL2_Main_Control_Destroy(context); }
+            }
+            catch (DllNotFoundException) { return false; }
+            catch (EntryPointNotFoundException) { return false; }
+        }
+
+        private static int ReadPhysicalCoreCount()
+        {
+            const int processorCore = 0;
+            uint bytes = 0;
+            GetLogicalProcessorInformationEx(processorCore, IntPtr.Zero, ref bytes);
+            if (bytes == 0)
+                return 0;
+
+            IntPtr buffer = Marshal.AllocHGlobal(checked((int)bytes));
+            try
+            {
+                if (!GetLogicalProcessorInformationEx(processorCore, buffer, ref bytes))
+                    return 0;
+
+                int count = 0;
+                for (int offset = 0; offset < bytes;)
+                {
+                    if (bytes - offset < 8)
+                        return 0;
+                    int size = Marshal.ReadInt32(buffer, offset + 4);
+                    if (size < 8 || size > bytes - offset)
+                        return 0;
+                    count++;
+                    offset += size;
+                }
+                return count;
+            }
+            finally { Marshal.FreeHGlobal(buffer); }
+        }
+
+        [DllImport("kernel32.dll")]
+        private static extern bool GetLogicalProcessorInformationEx(int relationship, IntPtr buffer, ref uint bytes);
+
+        private static int? EstimateApuGraphicsPower(IHardware? cpu, IHardware gpu, int coreCount)
+        {
+            if (cpu == null || coreCount == 0)
+                return null;
+
+            var sensors = EnumerateSensors(cpu).Where(sensor => sensor.SensorType == SensorType.Power);
+            float? package = null;
+            var cores = new Dictionary<int, float>();
+            foreach (var sensor in sensors)
+            {
+                if (sensor.Value is not float value || !float.IsFinite(value) || value < 0)
+                    continue;
+
+                string name = sensor.Name;
+                if (value > 0 && name is ("Package" or "CPU Package"))
+                    package = value;
+                if (!name.StartsWith("Core #", StringComparison.Ordinal))
+                    continue;
+
+                var number = name.AsSpan(6);
+                if (number.EndsWith(" (SMU)", StringComparison.Ordinal))
+                    number = number[..^6];
+                if (int.TryParse(number, out int core) && core >= 0)
+                    cores.TryAdd(core, value);
+            }
+
+            package ??= EnumerateSensors(gpu).FirstOrDefault(sensor =>
+                sensor.SensorType == SensorType.Power && sensor.Name == "GPU Package")?.Value;
+            if (package is not float watts || !float.IsFinite(watts) || watts <= 0 ||
+                cores.Count != coreCount)
+                return null;
+            return Round(Math.Max(0, watts - cores.Values.Sum(value => (double)value)));
+        }
+
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        private delegate IntPtr AdlAllocator(int size);
+        private static readonly AdlAllocator Allocate = Marshal.AllocHGlobal;
+
+        [DllImport("atiadlxx.dll", CallingConvention = CallingConvention.Cdecl)]
+        private static extern int ADL2_Main_Control_Create(AdlAllocator allocate, int enumerateConnected, out IntPtr context);
+
+        [DllImport("atiadlxx.dll", CallingConvention = CallingConvention.Cdecl)]
+        private static extern int ADL2_Main_Control_Destroy(IntPtr context);
+
+        [DllImport("atiadlxx.dll", CallingConvention = CallingConvention.Cdecl)]
+        private static extern int ADL2_Adapter_ASICFamilyType_Get(IntPtr context, int index, out int types, out int valid);
 
         private static double ReadFirstValue(IHardware? hardware, SensorType type, params string[] names)
         {

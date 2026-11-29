@@ -4,6 +4,7 @@
       xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
       xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
       xmlns:vm="clr-namespace:Universal_x86_Tuning_Utility.ViewModels"
+      xmlns:loc="clr-namespace:Universal_x86_Tuning_Utility.Services"
       xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
       d:DataContext="{d:DesignInstance Type=vm:GamesViewModel, IsDesignTimeCreatable=False}"
       d:Background="{DynamicResource ApplicationBackgroundBrush}"
@@ -108,14 +109,14 @@
                                     <TextBlock HorizontalAlignment="Center"
                                                FontSize="12"
                                                Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="Average FPS" />
+                                               Text="{loc:Localise Key='Average FPS'}" />
                                     <TextBlock HorizontalAlignment="Center" FontSize="18" Text="{Binding FramesPerSecond}" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="3" MinWidth="118" Margin="0,0,18,0" VerticalAlignment="Center">
                                     <TextBlock HorizontalAlignment="Center"
                                                FontSize="12"
                                                Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="Average Frametime" />
+                                               Text="{loc:Localise Key='Average Frametime'}" />
                                     <TextBlock HorizontalAlignment="Center" FontSize="18" Text="{Binding FrameTime}" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center">
@@ -125,14 +126,14 @@
                                                Appearance="Caution"
                                                Visibility="Collapsed"
                                                IsEnabled="False"
-                                               ToolTip="Game configuration">
+                                               ToolTip="{loc:Localise Key='Game configuration'}">
                                         <ui:SymbolIcon Symbol="Toolbox20" FontSize="22" />
                                     </ui:Button>
                                     <ui:Button Width="48"
                                                Height="40"
                                                Appearance="Primary"
                                                Tag="{Binding}"
-                                               ToolTip="Launch game"
+                                               ToolTip="{loc:Localise Key='Launch game'}"
                                                Command="{Binding DataContext.LaunchCommand, RelativeSource={RelativeSource AncestorType=Page}}" CommandParameter="{Binding}">
                                         <ui:SymbolIcon Symbol="Play20" FontSize="22" />
                                     </ui:Button>
