@@ -1,4 +1,4 @@
-﻿using RyzenSmu;
+using RyzenSmu;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -66,7 +66,7 @@ namespace Universal_x86_Tuning_Utility.Scripts
 
         public static string CPUName = "";
         public static int CPUFamily = 0, CPUModel = 0, CPUStepping = 0;
-        public static void setCpuFamily()
+        public static void setCpuFamily(bool configureSmu = true)
         {
             try
             {
@@ -96,6 +96,15 @@ namespace Universal_x86_Tuning_Utility.Scripts
             if (CPUName.Contains("Intel"))
             {
                 TYPE = ProcessorType.Intel;
+                if (X86Base.IsSupported)
+                {
+                    var identity = X86Base.CpuId(1, 0).Eax;
+                    var baseFamily = (identity >> 8) & 0xF;
+                    CPUFamily = baseFamily == 0xF ? baseFamily + ((identity >> 20) & 0xFF) : baseFamily;
+                    CPUModel = (identity >> 4) & 0xF;
+                    if (baseFamily is 6 or 0xF) CPUModel |= (identity >> 12) & 0xF0;
+                    CPUStepping = identity & 0xF;
+                }
             }
             else
             {
@@ -180,7 +189,7 @@ namespace Universal_x86_Tuning_Utility.Scripts
                 if (FAM == RyzenFamily.SummitRidge || FAM == RyzenFamily.PinnacleRidge || FAM == RyzenFamily.Matisse || FAM == RyzenFamily.Vermeer || FAM == RyzenFamily.Raphael || FAM == RyzenFamily.GraniteRidge || FAM == RyzenFamily.OlympicRidge) TYPE = ProcessorType.Amd_Desktop_Cpu;
                 else TYPE = ProcessorType.Amd_Apu;
 
-                Addresses.setAddresses();
+                if (configureSmu) Addresses.setAddresses();
             }
         }
     }

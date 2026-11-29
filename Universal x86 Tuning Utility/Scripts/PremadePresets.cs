@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -15,7 +15,9 @@ namespace Universal_x86_Tuning_Utility.Scripts
         public static string ExtremePreset = "", PerformancePreset = "", BalPreset = "", EcoPreset = "";
         private static string cpuName = "";
         public static Uri uri = null;
-        public static void SetPremadePresets()
+        public static void SetPremadePresets() => SetPremadePresets(includeImages: true);
+
+        public static void SetPremadePresets(bool includeImages)
         {
             try
             {
@@ -23,13 +25,13 @@ namespace Universal_x86_Tuning_Utility.Scripts
                 {
                     cpuName = Family.CPUName.Replace("AMD", null).Replace("with", null).Replace("Mobile", null).Replace("Ryzen", null).Replace("Radeon", null).Replace("Graphics", null).Replace("Vega", null).Replace("Gfx", null);
 
-                    uri = new Uri("pack://application:,,,/Assets/config.png");
+                    if (includeImages) uri = new Uri("pack://application:,,,/Assets/config.png");
 
                     if (Family.TYPE == Family.ProcessorType.Amd_Apu)
                     {
                         if (GetSystemInfo.Product.ToLower().Contains("laptop 16 (amd ryzen 7040") && GetSystemInfo.Manufacturer.ToLower().Contains("framework"))
                         {
-                            uri = new Uri("pack://application:,,,/Assets/Laptops/Framework/framework-laptop-16.png");
+                            if (includeImages) uri = new Uri("pack://application:,,,/Assets/Laptops/Framework/framework-laptop-16.png");
                             bool has7700S = GetSystemInfo.IsGPUPresent("AMD Radeon(TM) RX 7700S");
 
                             if (has7700S)
@@ -49,7 +51,7 @@ namespace Universal_x86_Tuning_Utility.Scripts
                         }
                         else if (GetSystemInfo.Product.ToLower().Contains("laptop 13 (amd ryzen 7040") && GetSystemInfo.Manufacturer.ToLower().Contains("framework") || GetSystemInfo.Product.ToLower().Contains("laptop 13 (amd ryzen ai 300") && GetSystemInfo.Manufacturer.ToLower().Contains("framework"))
                         {
-                            uri = new Uri("pack://application:,,,/Assets/Laptops/Framework/framework-laptop-13.png");
+                            if (includeImages) uri = new Uri("pack://application:,,,/Assets/Laptops/Framework/framework-laptop-13.png");
 
                             EcoPreset = "--tctl-temp=100 --cHTC-temp=100 --apu-skin-temp=45 --stapm-limit=8000 --fast-limit=10000 --slow-limit=8000 --vrm-current=180000 --vrmmax-current=180000 --vrmsoc-current=180000 --vrmsocmax-current=180000 --vrmgfx-current=180000 --Win-Power=0 ";
                             BalPreset = "--tctl-temp=100 --cHTC-temp=100 --apu-skin-temp=50 --stapm-limit=15000 --fast-limit=18000 --slow-limit=15000 --vrm-current=180000 --vrmmax-current=180000 --vrmsoc-current=180000 --vrmsocmax-current=180000 --vrmgfx-current=180000 --Win-Power=1 ";
@@ -75,7 +77,7 @@ namespace Universal_x86_Tuning_Utility.Scripts
                                 }
                                 else if (cpuName.Contains("GE"))
                                 {
-                                    uri = new Uri("pack://application:,,,/Assets/config-DT-AM4.png");
+                                    if (includeImages) uri = new Uri("pack://application:,,,/Assets/config-DT-AM4.png");
 
                                     EcoPreset = "--tctl-temp=95 --cHTC-temp=95 --apu-skin-temp=45 --stapm-limit=15000  --fast-limit=15000 --stapm-time=64 --slow-limit=18000 --slow-time=128 --vrm-current=180000 --vrmmax-current=180000 --vrmsoc-current=180000 --vrmsocmax-current=180000 --vrmgfx-current=180000 ";
                                     BalPreset = "--tctl-temp=95 --cHTC-temp=95 --apu-skin-temp=45 --stapm-limit=45000  --fast-limit=55000 --stapm-time=64 --slow-limit=48000 --slow-time=128 --vrm-current=180000 --vrmmax-current=180000 --vrmsoc-current=180000 --vrmsocmax-current=180000 --vrmgfx-current=180000 ";
@@ -84,7 +86,7 @@ namespace Universal_x86_Tuning_Utility.Scripts
                                 }
                                 else if (cpuName.Contains("G"))
                                 {
-                                    uri = new Uri("pack://application:,,,/Assets/config-DT-AM4.png");
+                                    if (includeImages) uri = new Uri("pack://application:,,,/Assets/config-DT-AM4.png");
 
                                     EcoPreset = "--tctl-temp=95 --cHTC-temp=95 --apu-skin-temp=45 --stapm-limit=15000  --fast-limit=18000 --stapm-time=64 --slow-limit=18000 --slow-time=128 --vrm-current=180000 --vrmmax-current=180000 --vrmsoc-current=180000 --vrmsocmax-current=180000 --vrmgfx-current=180000 ";
                                     BalPreset = "--tctl-temp=95 --cHTC-temp=95 --apu-skin-temp=45 --stapm-limit=65000  --fast-limit=75000 --stapm-time=64 --slow-limit=65000 --slow-time=128 --vrm-current=180000 --vrmmax-current=180000 --vrmsoc-current=180000 --vrmsocmax-current=180000 --vrmgfx-current=180000 ";
@@ -126,7 +128,7 @@ namespace Universal_x86_Tuning_Utility.Scripts
                                 }
                                 else if (cpuName.Contains("GE"))
                                 {
-                                    uri = new Uri("pack://application:,,,/Assets/config-DT-AM4.png");
+                                    if (includeImages) uri = new Uri("pack://application:,,,/Assets/config-DT-AM4.png");
 
                                     EcoPreset = "--tctl-temp=95 --cHTC-temp=95 --apu-skin-temp=45 --stapm-limit=15000  --fast-limit=15000 --stapm-time=64 --slow-limit=18000 --slow-time=128 --vrm-current=180000 --vrmmax-current=180000 --vrmsoc-current=180000 --vrmsocmax-current=180000 --vrmgfx-current=180000 ";
                                     BalPreset = "--tctl-temp=95 --cHTC-temp=95 --apu-skin-temp=45 --stapm-limit=45000  --fast-limit=55000 --stapm-time=64 --slow-limit=48000 --slow-time=128 --vrm-current=180000 --vrmmax-current=180000 --vrmsoc-current=180000 --vrmsocmax-current=180000 --vrmgfx-current=180000 ";
@@ -135,7 +137,7 @@ namespace Universal_x86_Tuning_Utility.Scripts
                                 }
                                 else if (cpuName.Contains("G"))
                                 {
-                                    uri = new Uri("pack://application:,,,/Assets/config-DT-AM4.png");
+                                    if (includeImages) uri = new Uri("pack://application:,,,/Assets/config-DT-AM4.png");
 
                                     EcoPreset = "--tctl-temp=95 --cHTC-temp=95 --apu-skin-temp=45 --stapm-limit=15000  --fast-limit=18000 --stapm-time=64 --slow-limit=18000 --slow-time=128 --vrm-current=180000 --vrmmax-current=180000 --vrmsoc-current=180000 --vrmsocmax-current=180000 --vrmgfx-current=180000 ";
                                     BalPreset = "--tctl-temp=95 --cHTC-temp=95 --apu-skin-temp=45 --stapm-limit=65000  --fast-limit=75000 --stapm-time=64 --slow-limit=65000 --slow-time=128 --vrm-current=180000 --vrmmax-current=180000 --vrmsoc-current=180000 --vrmsocmax-current=180000 --vrmgfx-current=180000 ";
@@ -176,7 +178,7 @@ namespace Universal_x86_Tuning_Utility.Scripts
                         {
                             var CpuName = cpuName.Split(" ");
 
-                            uri = new Uri("pack://application:,,,/Assets/config-DT-AM4.png");
+                            if (includeImages) uri = new Uri("pack://application:,,,/Assets/config-DT-AM4.png");
 
                             cpuName = CpuName[3];
                             if (Family.FAM < Family.RyzenFamily.Raphael)
@@ -219,7 +221,7 @@ namespace Universal_x86_Tuning_Utility.Scripts
                             }
                             else
                             {
-                                uri = new Uri("pack://application:,,,/Assets/config-DT-AM5.png");
+                                if (includeImages) uri = new Uri("pack://application:,,,/Assets/config-DT-AM5.png");
 
                                 if (cpuName.Contains("E"))
                                 {
@@ -262,7 +264,7 @@ namespace Universal_x86_Tuning_Utility.Scripts
                 }
                 else if (Family.TYPE == Family.ProcessorType.Intel)
                 {
-                    SetIntelPremadePresets();
+                    SetIntelPremadePresets(includeImages);
                 }
             }
             catch (Exception ex)
@@ -271,9 +273,9 @@ namespace Universal_x86_Tuning_Utility.Scripts
             }
         }
 
-        private static void SetIntelPremadePresets()
+        private static void SetIntelPremadePresets(bool includeImages)
         {
-            uri = new Uri("pack://application:,,,/Assets/config.png");
+            if (includeImages) uri = new Uri("pack://application:,,,/Assets/config.png");
             var limits = GetIntelPowerLimits(Family.CPUName);
             var ecoPl1 = Math.Max(4, (int)Math.Round(limits.Pl1 * 0.55));
             var ecoPl2 = Math.Max(ecoPl1 + 2, (int)Math.Round(limits.Pl1 * 0.8));

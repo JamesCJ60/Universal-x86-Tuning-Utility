@@ -1,5 +1,7 @@
 using System;
 using System.Diagnostics;
+using System.IO;
+using System.Linq;
 using Universal_x86_Tuning_Utility.Scripts.Misc;
 
 namespace Universal_x86_Tuning_Utility.Scripts
@@ -8,15 +10,16 @@ namespace Universal_x86_Tuning_Utility.Scripts
     {
         private static readonly object Sync = new();
 
-        public static void Apply(string value)
+        public static void Apply(string value, bool strict = false)
         {
             var values = value.Split(',');
             if ((values.Length != 4 && values.Length != 6 && values.Length != 7) ||
                 !int.TryParse(values[0], out var boostMode) ||
                 !int.TryParse(values[1], out var maximumState) ||
                 !int.TryParse(values[2], out var maximumFrequency) ||
-                !int.TryParse(values[3], out var energyPreference))
+                !int.TryParse(values[3], out var energyPreference) || (strict && values.Any(item => !int.TryParse(item, out _))))
             {
+                if (strict) throw new ArgumentException("Invalid Windows processor power settings.");
                 return;
             }
 
@@ -45,18 +48,18 @@ namespace Universal_x86_Tuning_Utility.Scripts
 
             lock (Sync)
             {
-                ApplySetting("PERFBOOSTMODE", boostMode, 0, 6);
-                ApplySetting("PROCTHROTTLEMIN", minimumState, 0, 100);
-                ApplySetting("PROCTHROTTLEMAX", maximumState, 1, 100);
-                ApplySetting("PROCFREQMAX", maximumFrequency, 100, 64000);
-                ApplySetting("PERFEPP", energyPreference, 0, 100);
-                ApplySetting("CPMINCORES", minimumUnparkedCores, 0, 100);
-                ApplySetting("CPMAXCORES", maximumUnparkedCores, 0, 100);
-                RunPowerCfg("/setactive", "SCHEME_CURRENT");
+                ApplySetting("PERFBOOSTMODE", boostMode, 0, 6, strict);
+                ApplySetting("PROCTHROTTLEMIN", minimumState, 0, 100, strict);
+                ApplySetting("PROCTHROTTLEMAX", maximumState, 1, 100, strict);
+                ApplySetting("PROCFREQMAX", maximumFrequency, 100, 64000, strict);
+                ApplySetting("PERFEPP", energyPreference, 0, 100, strict);
+                ApplySetting("CPMINCORES", minimumUnparkedCores, 0, 100, strict);
+                ApplySetting("CPMAXCORES", maximumUnparkedCores, 0, 100, strict);
+                RunPowerCfg(strict, "/setactive", "SCHEME_CURRENT");
             }
         }
 
-        private static void ApplySetting(string alias, int value, int minimum, int maximum)
+        private static void ApplySetting(string alias, int value, int minimum, int maximum, bool strict)
         {
             if (value < 0)
             {
@@ -64,15 +67,15 @@ namespace Universal_x86_Tuning_Utility.Scripts
             }
 
             value = Math.Clamp(value, minimum, maximum);
-            RunPowerCfg("/setacvalueindex", "SCHEME_CURRENT", "SUB_PROCESSOR", alias, value.ToString());
-            RunPowerCfg("/setdcvalueindex", "SCHEME_CURRENT", "SUB_PROCESSOR", alias, value.ToString());
+            RunPowerCfg(strict, "/setacvalueindex", "SCHEME_CURRENT", "SUB_PROCESSOR", alias, value.ToString());
+            RunPowerCfg(strict, "/setdcvalueindex", "SCHEME_CURRENT", "SUB_PROCESSOR", alias, value.ToString());
         }
 
-        private static void RunPowerCfg(params string[] arguments)
+        private static void RunPowerCfg(bool strict, params string[] arguments)
         {
             try
             {
-                var startInfo = new ProcessStartInfo("powercfg.exe")
+                var startInfo = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "powercfg.exe"))
                 {
                     UseShellExecute = false,
                     CreateNoWindow = true,
@@ -90,14 +93,18 @@ namespace Universal_x86_Tuning_Utility.Scripts
                     return;
                 }
 
-                process.WaitForExit(5000);
+                if (!process.WaitForExit(5000) && strict)
+                    throw new TimeoutException("Windows did not confirm the power configuration change.");
                 if (process.HasExited && process.ExitCode != 0)
                 {
-                    DiagnosticLogger.LogDebug($"powercfg exited with code {process.ExitCode}: {process.StandardError.ReadToEnd()}");
+                    var error = $"powercfg exited with code {process.ExitCode}: {process.StandardError.ReadToEnd()}";
+                    if (strict) throw new InvalidOperationException(error.Trim());
+                    DiagnosticLogger.LogDebug(error);
                 }
             }
             catch (Exception ex)
             {
+                if (strict) throw;
                 DiagnosticLogger.LogError(ex, "Failed to apply Windows processor power settings");
             }
         }

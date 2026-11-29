@@ -4,6 +4,7 @@ using System.Linq;
 using System.Windows;
 using RyzenSmu;
 using Universal_x86_Tuning_Utility.Scripts;
+using Universal_x86_Tuning_Utility.Scripts.AMD_Backend;
 
 namespace Universal_x86_Tuning_Utility.Services;
 
@@ -154,6 +155,7 @@ public interface ICustomPresetCommandState
     double TDC { get; }
     bool IsEDCEnabled { get; }
     double EDC { get; }
+    IReadOnlyDictionary<string, string> IntelAdvancedSettings { get; }
     bool IsIntelRatioCoreEnabled { get; }
     double IntelRatioC1 { get; }
     double IntelRatioC2 { get; }
@@ -329,29 +331,6 @@ public sealed class PresetCommandBuilder : IPresetCommandBuilder
                     if (state.IsCCD1Core12Enabled == true) commandValues += $"--set-coper={BuildCoperArg(0, 11, (int)state.CCD1Core12)} ";
                 }
 
-                if (state.IsAmdOCEnabled == true && hardware.Family is
-                    Family.RyzenFamily.Renoir or
-                    Family.RyzenFamily.Lucienne or
-                    Family.RyzenFamily.Cezanne_Barcelo or
-                    Family.RyzenFamily.Rembrandt or
-                    Family.RyzenFamily.Medusa1 or
-                    Family.RyzenFamily.Medusa2)
-                {
-                    commandValues = commandValues + $"--oc-clk={(int)state.AmdCpuClk} ";
-
-                    if (hardware.Family is Family.RyzenFamily.Medusa1 or Family.RyzenFamily.Medusa2)
-                    {
-                        commandValues = commandValues + $"--oc-volt={(uint)state.AmdVID} ";
-                    }
-                    else if (hardware.Family != Family.RyzenFamily.Rembrandt)
-                    {
-                        double voltage = Math.Round((double)state.AmdVID / 1000, 2);
-                        commandValues = commandValues + $"--oc-volt={Convert.ToUInt32((1.55 - voltage) / 0.00625)} ";
-                    }
-
-                    commandValues = commandValues + "--enable-oc ";
-                }
-
             }
 
             if (hardware.ProcessorType == Family.ProcessorType.Amd_Desktop_Cpu)
@@ -400,55 +379,35 @@ public sealed class PresetCommandBuilder : IPresetCommandBuilder
                 if (state.IsCCD2Core11Enabled == true) commandValues += $"--set-coper={BuildCoperArg(1, 10, (int)state.CCD2Core11)} ";
                 if (state.IsCCD2Core12Enabled == true) commandValues += $"--set-coper={BuildCoperArg(1, 11, (int)state.CCD2Core12)} ";
 
-                if (state.IsAmdOCEnabled == true)
-                {
-                    double vid = 0;
-
-                    vid = ((double)state.AmdVID - 1125) / 5 + 1200;
-                    commandValues = commandValues + $"--oc-clk={(int)state.AmdCpuClk} --oc-clk={(int)state.AmdCpuClk} ";
-
-                    if (hardware.Family == Family.RyzenFamily.OlympicRidge)
-                    {
-                        commandValues = commandValues + $"--oc-volt={(uint)state.AmdVID} --oc-volt={(uint)state.AmdVID} ";
-                    }
-                    else if (hardware.Family >= Family.RyzenFamily.Rembrandt)
-                    {
-                        vid = ((double)state.AmdVID - 1125) / 5 + 1200;
-                        commandValues = commandValues + $"--oc-volt={vid} --oc-volt={vid} ";
-                    }
-                    else
-                    {
-                        vid = Math.Round((double)state.AmdVID / 1000, 2);
-                        commandValues = commandValues + $"--oc-volt={Convert.ToUInt32((1.55 - vid) / 0.00625)} --oc-volt={Convert.ToUInt32((1.55 - vid) / 0.00625)} ";
-                    }
-
-                    commandValues = commandValues + $"--enable-oc --enable-oc ";
-                }
             }
+
+            if (state.IsAmdOCEnabled && hardware.ProcessorType is Family.ProcessorType.Amd_Apu or Family.ProcessorType.Amd_Desktop_Cpu)
+                commandValues += RyzenManualTuning.BuildCommands(hardware.Family, state.AmdCpuClk, state.AmdVID);
 
             if (hardware.ProcessorType == Family.ProcessorType.Intel)
             {
-                if (state.IsIntelRatioCoreEnabled == true)
+                if (state.IsIntelRatioCoreEnabled && hardware.ClockRatioCount > 0)
                 {
-                    commandValues = commandValues + $"--intel-ratio=";
-                    var intelRatioControls = new[] { state.IntelRatioC1, state.IntelRatioC2, state.IntelRatioC3, state.IntelRatioC4, state.IntelRatioC5, state.IntelRatioC6, state.IntelRatioC7, state.IntelRatioC8 };
-                    int core = 0;
-                    foreach(int clock in new int[hardware.ClockRatioCount])
-                    {
-                        if (core < intelRatioControls.Length)
-                        {
-                            if (core == hardware.ClockRatioCount -1) commandValues = commandValues + $"{intelRatioControls[core]} ";
-                            else commandValues = commandValues + $"{intelRatioControls[core]}-";
-                        }
-                        core++;
-                    }
+                    var ratios = new[] { state.IntelRatioC1, state.IntelRatioC2, state.IntelRatioC3, state.IntelRatioC4,
+                        state.IntelRatioC5, state.IntelRatioC6, state.IntelRatioC7, state.IntelRatioC8 };
+                    commandValues += $"--intel-ratio={string.Join("-", ratios.Take(hardware.ClockRatioCount).Select(ratio => (int)ratio))} ";
                 }
-                if (state.IsIntelPL1Enabled == true || state.IsIntelPL2Enabled == true)
-                    commandValues = commandValues + $"--intel-pl={(int)state.IntelPL1},{Math.Max((int)state.IntelPL1 + 2, (int)state.IntelPL2)} ";
-                if (state.IsIntelUVEnabled == true) commandValues = commandValues + $"--intel-volt-cpu={state.IntelCoreUV} --intel-volt-gpu={state.IntelGfxUV} --intel-volt-cache={state.IntelCacheUV} --intel-volt-sa={state.IntelSAUV} ";
-                if (state.IsIntelBalEnabled == true) commandValues = commandValues + $"--intel-bal-cpu={state.IntelCpuBal} --intel-bal-gpu={state.IntelGpuBal} ";
-                if (state.IsAPUiGPUClkEnabled == true) commandValues = commandValues + $"--intel-gpu={state.APUiGPUClk} ";
+                if (state.IsIntelPL1Enabled && state.IsIntelPL2Enabled)
+                    commandValues += $"--intel-pl={(int)state.IntelPL1},{(int)state.IntelPL2} ";
+                else if (state.IsIntelPL1Enabled)
+                    commandValues += $"--intel-pl1={(int)state.IntelPL1} ";
+                else if (state.IsIntelPL2Enabled)
+                    commandValues += $"--intel-pl2={(int)state.IntelPL2} ";
 
+                var advanced = state.IntelAdvancedSettings;
+                if (state.IsIntelUVEnabled)
+                {
+                    if (!advanced.ContainsKey("intel-vf-core")) commandValues += $"--intel-volt-cpu={(int)state.IntelCoreUV} ";
+                    if (!advanced.ContainsKey("intel-vf-ring")) commandValues += $"--intel-volt-cache={(int)state.IntelCacheUV} ";
+                    commandValues += $"--intel-volt-gpu={(int)state.IntelGfxUV} --intel-volt-sa={(int)state.IntelSAUV} ";
+                }
+                foreach (var setting in advanced)
+                    commandValues += $"--{setting.Key}={setting.Value} ";
             }
 
             if (state.IsRadeonGraphEnabled == true)

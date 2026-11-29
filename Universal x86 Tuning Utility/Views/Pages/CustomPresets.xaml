@@ -31,6 +31,51 @@
                 </Trigger>
             </Style.Triggers>
         </Style>
+        <DataTemplate x:Key="IntelTuningFieldTemplate">
+            <StackPanel Margin="0,0,0,8">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock FontWeight="DemiBold" FontSize="13"
+                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" Text="{Binding Label}" />
+                    <ui:SymbolIcon Symbol="Info20" Margin="6,0,0,-2" VerticalAlignment="Bottom" ToolTip="{Binding Format}" />
+                </StackPanel>
+                <Grid Margin="0,8,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="33" />
+                        <ColumnDefinition Width="150" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <CheckBox IsChecked="{Binding IsEnabled, Mode=TwoWay}" AutomationProperties.Name="{Binding Label}" />
+                    <ui:NumberBox x:Name="IntelFieldNumber" Grid.Column="1"
+                                  Minimum="{Binding Minimum}" Maximum="{Binding Maximum}" MaxDecimalPlaces="0" SmallChange="1"
+                                  Value="{Binding Number, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    <Slider Grid.Column="2" Margin="12,0,0,0" VerticalAlignment="Center"
+                            Minimum="{Binding Minimum}" Maximum="{Binding Maximum}" TickFrequency="1" IsSnapToTickEnabled="True"
+                            TouchDown="SizeSlider_TouchDown" Value="{Binding ElementName=IntelFieldNumber, Path=Value, Mode=TwoWay}" />
+                </Grid>
+            </StackPanel>
+        </DataTemplate>
+        <DataTemplate x:Key="IntelCurvePointTemplate">
+            <StackPanel Margin="0,0,0,8">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock FontWeight="DemiBold" FontSize="13"
+                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" Text="{Binding Label}" />
+                    <ui:SymbolIcon Symbol="Info20" Margin="6,0,0,-2" VerticalAlignment="Bottom" ToolTip="{Binding Description}" />
+                </StackPanel>
+                <Grid Margin="0,8,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="33" />
+                        <ColumnDefinition Width="150" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <CheckBox IsChecked="{Binding IsEnabled, Mode=TwoWay}" AutomationProperties.Name="{Binding Label}" />
+                    <ui:NumberBox x:Name="IntelCurveNumber" Grid.Column="1" Minimum="-250" Maximum="250"
+                                  MaxDecimalPlaces="0" SmallChange="1" Value="{Binding Offset, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    <Slider Grid.Column="2" Margin="12,0,0,0" VerticalAlignment="Center" Minimum="-250" Maximum="250"
+                            TickFrequency="1" IsSnapToTickEnabled="True" TouchDown="SizeSlider_TouchDown"
+                            Value="{Binding ElementName=IntelCurveNumber, Path=Value, Mode=TwoWay}" />
+                </Grid>
+            </StackPanel>
+        </DataTemplate>
     </Page.Resources>
 
     <Grid>
@@ -1230,11 +1275,11 @@ Icon="{ui:SymbolIcon Pulse20}" Margin="0,8,15,0" Visibility="{Binding IntelCoreR
                                     <TextBlock
                 FontSize="14"
                 FontWeight="Medium"
-                Text="Intel Clock Ratio Control" />
+                Text="Intel P-core Turbo Ratios" />
                                     <TextBlock
                 FontSize="12"
                 Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                Text="Provides the ability to tune the clock ratios of your Intel CPU based the number of cores actively in use."/>
+                Text="Provides the ability to set P-core turbo ratios."/>
                                 </StackPanel>
 
                                 <StackPanel Orientation="Horizontal" Grid.Column="1">
@@ -1244,7 +1289,7 @@ Icon="{ui:SymbolIcon Pulse20}" Margin="0,8,15,0" Visibility="{Binding IntelCoreR
                         </ui:CardExpander.Header>
 
                         <StackPanel>
-                            <StackPanel Margin="0,-8,0,0">
+                            <StackPanel Margin="0,-8,0,0" Visibility="{Binding IntelRatioSlotVisibility[0]}">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock FontWeight="DemiBold" FontSize="13" Foreground="{DynamicResource TextFillColorPrimaryBrush}">Core Group 1</TextBlock>
 
@@ -1259,7 +1304,7 @@ Icon="{ui:SymbolIcon Pulse20}" Margin="0,8,15,0" Visibility="{Binding IntelCoreR
                                     <Slider Name="sdIntelRatioC1" Maximum="83" Minimum="4" Grid.Column="1" Margin="12,0,0,0" TickFrequency="1" VerticalAlignment="Center" IsSnapToTickEnabled="True" TouchDown="SizeSlider_TouchDown" Value="{Binding ElementName=nudIntelRatioC1, Path=Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                                 </Grid>
                             </StackPanel>
-                            <StackPanel Margin="0,8,0,0">
+                            <StackPanel Margin="0,8,0,0" Visibility="{Binding IntelRatioSlotVisibility[1]}">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock FontWeight="DemiBold" FontSize="13" Foreground="{DynamicResource TextFillColorPrimaryBrush}">Core Group 2</TextBlock>
 
@@ -1274,7 +1319,7 @@ Icon="{ui:SymbolIcon Pulse20}" Margin="0,8,15,0" Visibility="{Binding IntelCoreR
                                     <Slider Name="sdIntelRatioC2" Maximum="83" Minimum="4" Grid.Column="1" Margin="12,0,0,0" TickFrequency="1" VerticalAlignment="Center" IsSnapToTickEnabled="True" TouchDown="SizeSlider_TouchDown" Value="{Binding ElementName=nudIntelRatioC2, Path=Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                                 </Grid>
                             </StackPanel>
-                            <StackPanel Margin="0,8,0,0">
+                            <StackPanel Margin="0,8,0,0" Visibility="{Binding IntelRatioSlotVisibility[2]}">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock FontWeight="DemiBold" FontSize="13" Foreground="{DynamicResource TextFillColorPrimaryBrush}">Core Group 3</TextBlock>
 
@@ -1289,7 +1334,7 @@ Icon="{ui:SymbolIcon Pulse20}" Margin="0,8,15,0" Visibility="{Binding IntelCoreR
                                     <Slider Name="sdIntelRatioC3" Maximum="83" Minimum="4" Grid.Column="1" Margin="12,0,0,0" TickFrequency="1" VerticalAlignment="Center" IsSnapToTickEnabled="True" TouchDown="SizeSlider_TouchDown" Value="{Binding ElementName=nudIntelRatioC3, Path=Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                                 </Grid>
                             </StackPanel>
-                            <StackPanel Margin="0,8,0,0">
+                            <StackPanel Margin="0,8,0,0" Visibility="{Binding IntelRatioSlotVisibility[3]}">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock FontWeight="DemiBold" FontSize="13" Foreground="{DynamicResource TextFillColorPrimaryBrush}">Core Group 4</TextBlock>
 
@@ -1304,7 +1349,7 @@ Icon="{ui:SymbolIcon Pulse20}" Margin="0,8,15,0" Visibility="{Binding IntelCoreR
                                     <Slider Name="sdIntelRatioC4" Maximum="83" Minimum="4" Grid.Column="1" Margin="12,0,0,0" TickFrequency="1" VerticalAlignment="Center" IsSnapToTickEnabled="True" TouchDown="SizeSlider_TouchDown" Value="{Binding ElementName=nudIntelRatioC4, Path=Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                                 </Grid>
                             </StackPanel>
-                            <StackPanel Margin="0,8,0,0">
+                            <StackPanel Margin="0,8,0,0" Visibility="{Binding IntelRatioSlotVisibility[4]}">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock FontWeight="DemiBold" FontSize="13" Foreground="{DynamicResource TextFillColorPrimaryBrush}">Core Group 5</TextBlock>
 
@@ -1319,7 +1364,7 @@ Icon="{ui:SymbolIcon Pulse20}" Margin="0,8,15,0" Visibility="{Binding IntelCoreR
                                     <Slider Name="sdIntelRatioC5" Maximum="83" Minimum="4" Grid.Column="1" Margin="12,0,0,0" TickFrequency="1" VerticalAlignment="Center" IsSnapToTickEnabled="True" TouchDown="SizeSlider_TouchDown" Value="{Binding ElementName=nudIntelRatioC5, Path=Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                                 </Grid>
                             </StackPanel>
-                            <StackPanel Margin="0,8,0,0">
+                            <StackPanel Margin="0,8,0,0" Visibility="{Binding IntelRatioSlotVisibility[5]}">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock FontWeight="DemiBold" FontSize="13" Foreground="{DynamicResource TextFillColorPrimaryBrush}">Core Group 6</TextBlock>
 
@@ -1334,7 +1379,7 @@ Icon="{ui:SymbolIcon Pulse20}" Margin="0,8,15,0" Visibility="{Binding IntelCoreR
                                     <Slider Name="sdIntelRatioC6" Maximum="83" Minimum="4" Grid.Column="1" Margin="12,0,0,0" TickFrequency="1" VerticalAlignment="Center" IsSnapToTickEnabled="True" TouchDown="SizeSlider_TouchDown" Value="{Binding ElementName=nudIntelRatioC6, Path=Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                                 </Grid>
                             </StackPanel>
-                            <StackPanel Margin="0,8,0,0">
+                            <StackPanel Margin="0,8,0,0" Visibility="{Binding IntelRatioSlotVisibility[6]}">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock FontWeight="DemiBold" FontSize="13" Foreground="{DynamicResource TextFillColorPrimaryBrush}">Core Group 7</TextBlock>
 
@@ -1349,7 +1394,7 @@ Icon="{ui:SymbolIcon Pulse20}" Margin="0,8,15,0" Visibility="{Binding IntelCoreR
                                     <Slider Name="sdIntelRatioC7" Maximum="83" Minimum="4" Grid.Column="1" Margin="12,0,0,0" TickFrequency="1" VerticalAlignment="Center" IsSnapToTickEnabled="True" TouchDown="SizeSlider_TouchDown" Value="{Binding ElementName=nudIntelRatioC7, Path=Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                                 </Grid>
                             </StackPanel>
-                            <StackPanel Margin="0,8,0,0">
+                            <StackPanel Margin="0,8,0,0" Visibility="{Binding IntelRatioSlotVisibility[7]}">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock FontWeight="DemiBold" FontSize="13" Foreground="{DynamicResource TextFillColorPrimaryBrush}">Core Group 8</TextBlock>
 
@@ -1364,8 +1409,139 @@ Icon="{ui:SymbolIcon Pulse20}" Margin="0,8,15,0" Visibility="{Binding IntelCoreR
                                     <Slider Name="sdIntelRatioC8" Maximum="83" Minimum="4" Grid.Column="1" Margin="12,0,0,0" TickFrequency="1" VerticalAlignment="Center" IsSnapToTickEnabled="True" TouchDown="SizeSlider_TouchDown" Value="{Binding ElementName=nudIntelRatioC8, Path=Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                                 </Grid>
                             </StackPanel>
+                            <TextBlock
+                            FontSize="12"
+                            Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                            Text="Warning: We are not liable for any damages to hardware or resulting instabilities caused by adjustment of frequencies and voltages." TextWrapping="WrapWithOverflow" Margin="0,8,0,0"/>
                         </StackPanel>
                     </ui:CardExpander>
+                    <ui:CardExpander Name="sdIntelCurve" IsExpanded="False" Icon="{ui:SymbolIcon TopSpeed20}"
+                                     Margin="0,8,15,0" Visibility="{Binding IntelCurveVisibility}">
+                        <ui:CardExpander.Header>
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock FontSize="14" FontWeight="Medium" Text="Intel V/F Curve" />
+                                    <ui:SymbolIcon Symbol="Info20" Margin="6,0,0,0"
+                                                   ToolTip="Offsets are in millivolts. Enabled points replace the whole-domain offset for that domain in this preset. Zero clears a point offset." />
+                                </StackPanel>
+                                <TextBlock FontSize="12" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                           Text="Provides the ability to set voltage offsets for individual V/F points." />
+                            </StackPanel>
+                        </ui:CardExpander.Header>
+                        <StackPanel Margin="0,-8,0,0">
+                            <TextBlock FontSize="12" TextWrapping="Wrap" Text="{Binding IntelCurveStatus}"
+                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                            <TextBlock FontWeight="DemiBold" FontSize="13" Margin="0,8,0,8" Text="P-core Offsets (mV)">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasItems, ElementName=IntelCoreCurveList}" Value="False">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <ItemsControl x:Name="IntelCoreCurveList" ItemsSource="{Binding IntelCorePoints}"
+                                          ItemTemplate="{StaticResource IntelCurvePointTemplate}" />
+                            <TextBlock FontWeight="DemiBold" FontSize="13" Margin="0,8,0,8" Text="Ring/Cache Offsets (mV)">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasItems, ElementName=IntelRingCurveList}" Value="False">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <ItemsControl x:Name="IntelRingCurveList" ItemsSource="{Binding IntelRingPoints}"
+                                          ItemTemplate="{StaticResource IntelCurvePointTemplate}" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock
+                                FontSize="12"
+                                Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                Text="Warning: We are not liable for any damages to hardware or resulting instabilities caused by adjustment of frequencies and voltages." TextWrapping="WrapWithOverflow" Margin="0,8,0,0"/>
+                                <ui:Button Grid.Column="1" Width="40" Height="36" HorizontalAlignment="Right"
+                                           VerticalAlignment="Bottom" Margin="12,8,0,0"
+                                           Command="{Binding ReadIntelCurvesCommand}" ToolTip="{Binding IntelReadCurvesLabel}"
+                                           AutomationProperties.Name="{Binding IntelReadCurvesLabel}">
+                                    <ui:SymbolIcon Symbol="ArrowSync20" />
+                                </ui:Button>
+                            </Grid>
+                        </StackPanel>
+                    </ui:CardExpander>
+
+                    <ui:CardExpander Name="sdIntelClocks" IsExpanded="False" Icon="{ui:SymbolIcon Pulse20}"
+                                     Margin="0,8,15,0" Visibility="{Binding IntelClockVisibility}">
+                        <ui:CardExpander.Header>
+                            <StackPanel>
+                                <TextBlock FontSize="14" FontWeight="Medium" Text="Intel Clock Controls" />
+                                <TextBlock FontSize="12" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                           Text="Provides the ability to set E-core, uncore and integrated graphics ratios." />
+                            </StackPanel>
+                        </ui:CardExpander.Header>
+                        <StackPanel Margin="0,-8,0,0">
+                            <ItemsControl ItemsSource="{Binding IntelEfficientRatios}"
+                                          ItemTemplate="{StaticResource IntelTuningFieldTemplate}" />
+                            <StackPanel Visibility="{Binding IntelUncoreVisibility}">
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                    <CheckBox FontWeight="DemiBold" FontSize="13" Content="Uncore Ratio Limits"
+                                              IsChecked="{Binding IsIntelUncoreEnabled, Mode=TwoWay}" />
+                                    <ui:SymbolIcon Symbol="Info20" Margin="6,0,0,0" VerticalAlignment="Center"
+                                                   ToolTip="Includes both the minimum and maximum uncore ratios." />
+                                </StackPanel>
+                                <TextBlock FontWeight="DemiBold" FontSize="13" Text="Minimum Uncore Ratio" />
+                                <Grid Margin="0,8,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="150" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <ui:NumberBox x:Name="IntelUncoreMinNumber" Minimum="4" Maximum="83" MaxDecimalPlaces="0"
+                                                  Value="{Binding IntelUncoreMinimum, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                    <Slider Grid.Column="1" Margin="12,0,0,0" Minimum="4" Maximum="83" TickFrequency="1"
+                                            IsSnapToTickEnabled="True" VerticalAlignment="Center" TouchDown="SizeSlider_TouchDown"
+                                            Value="{Binding ElementName=IntelUncoreMinNumber, Path=Value, Mode=TwoWay}" />
+                                </Grid>
+                                <TextBlock FontWeight="DemiBold" FontSize="13" Text="Maximum Uncore Ratio" />
+                                <Grid Margin="0,8,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="150" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <ui:NumberBox x:Name="IntelUncoreMaxNumber" Minimum="4" Maximum="83" MaxDecimalPlaces="0"
+                                                  Value="{Binding IntelUncoreMaximum, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                    <Slider Grid.Column="1" Margin="12,0,0,0" Minimum="4" Maximum="83" TickFrequency="1"
+                                            IsSnapToTickEnabled="True" VerticalAlignment="Center" TouchDown="SizeSlider_TouchDown"
+                                            Value="{Binding ElementName=IntelUncoreMaxNumber, Path=Value, Mode=TwoWay}" />
+                                </Grid>
+                            </StackPanel>
+                            <ItemsControl ItemsSource="{Binding IntelClockFields}"
+                                          ItemTemplate="{StaticResource IntelTuningFieldTemplate}" />
+                            <TextBlock
+                            FontSize="12"
+                            Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                            Text="Warning: We are not liable for any damages to hardware or resulting instabilities caused by adjustment of frequencies and voltages." TextWrapping="WrapWithOverflow" Margin="0,8,0,0"/>
+                        </StackPanel>
+                    </ui:CardExpander>
+
+                    <ui:CardExpander Name="sdIntelPlatform" IsExpanded="False" Icon="{ui:SymbolIcon TopSpeed20}"
+                                     Margin="0,8,15,0" Visibility="{Binding IntelPlatformVisibility}">
+                        <ui:CardExpander.Header>
+                            <StackPanel>
+                                <TextBlock FontSize="14" FontWeight="Medium" Text="Intel Platform Controls" />
+                                <TextBlock FontSize="12" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                           Text="Provides the ability to adjust thermal, current and prefetch settings." />
+                            </StackPanel>
+                        </ui:CardExpander.Header>
+                        <ItemsControl Margin="0,-8,0,0" ItemsSource="{Binding IntelPlatformFields}"
+                                      ItemTemplate="{StaticResource IntelTuningFieldTemplate}" />
+                    </ui:CardExpander>
+
                     <ui:CardExpander Name="sdIntelUV"
 IsEnabled="True"
 IsExpanded="False"
@@ -1500,10 +1676,10 @@ Icon="{ui:SymbolIcon Pulse20}" Margin="0,8,15,0" Visibility="{Binding IntelUVVis
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
                                     <ui:NumberBox Name="nudAmdCpuClk" Value="{Binding AmdCpuClk, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Maximum="8000" Minimum="400" Grid.Column="0" SmallChange="25" MaxDecimalPlaces="0"/>
-                                    <Slider Name="sdAmdCpuClk" Maximum="8000" Minimum="400" Grid.Column="1" Margin="12,0,0,0" TickFrequency="25" VerticalAlignment="Center" IsSnapToTickEnabled="True" TouchDown="SizeSlider_TouchDown" Value="{Binding ElementName=nudAmdCpuClk, Path=Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Visibility="{Binding AmdCpuClkVisibility}"/>
+                                    <Slider Name="sdAmdCpuClk" Maximum="8000" Minimum="400" Grid.Column="1" Margin="12,0,0,0" TickFrequency="25" VerticalAlignment="Center" IsSnapToTickEnabled="True" TouchDown="SizeSlider_TouchDown" Value="{Binding ElementName=nudAmdCpuClk, Path=Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                                 </Grid>
                             </StackPanel>
-                            <StackPanel Margin="0,8,0,0">
+                            <StackPanel Margin="0,8,0,0" Visibility="{Binding AmdCpuVoltageVisibility}">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock FontWeight="DemiBold" FontSize="13" Foreground="{DynamicResource TextFillColorPrimaryBrush}">CPU VID (mV)</TextBlock>
                                     <ui:SymbolIcon Symbol="Info20" Margin="6,0,0,-2" Foreground="{DynamicResource TextFillColorPrimaryBrush}" ToolTip="Controls the set voltage for the CPU" VerticalAlignment="Bottom" />
@@ -1518,11 +1694,11 @@ Icon="{ui:SymbolIcon Pulse20}" Margin="0,8,15,0" Visibility="{Binding IntelUVVis
                                     <Slider Name="sdAmdVID" Maximum="1450" Minimum="512" Grid.Column="1" Margin="12,0,0,0" TickFrequency="25" VerticalAlignment="Center" IsSnapToTickEnabled="True" TouchDown="SizeSlider_TouchDown" Value="{Binding ElementName=nudAmdVID, Path=Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                                 </Grid>
 
-                                <TextBlock
+                            </StackPanel>
+                            <TextBlock
                             FontSize="12"
                             Foreground="{DynamicResource TextFillColorTertiaryBrush}"
                             Text="Warning: We are not liable for any damages to hardware or resulting instabilities caused by adjustment of frequencies and voltages." TextWrapping="WrapWithOverflow" Margin="0,8,0,0"/>
-                            </StackPanel>
                         </StackPanel>
                     </ui:CardExpander>
                     <ui:CardExpander Name="sdAmdPBO"

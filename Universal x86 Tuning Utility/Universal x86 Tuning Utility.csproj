@@ -2,12 +2,14 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
+    <StartupObject>Universal_x86_Tuning_Utility.Program</StartupObject>
     <TargetFramework>net10.0-windows10.0.22621.0</TargetFramework>
     <Nullable>enable</Nullable>
     <LangVersion>10.0</LangVersion>
     <UseWPF>true</UseWPF>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>favicon.ico</ApplicationIcon>
+    <CliExecutableName>Universal X86 Tuning Utility CLI.exe</CliExecutableName>
     <Platforms>AnyCPU;x64</Platforms>
     <PackageIcon>favicon.ico</PackageIcon>
     <Title>$(AssemblyName)</Title>
@@ -184,6 +186,10 @@
     </None>
     <None Update="Assets\Intel\PawnIO\IntelMCHBAR.bin">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Update="Assets\Intel\PawnIO\IntelMSR.COPYING.txt">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </None>
     <None Update="Assets\Intel\PawnIO\IntelMSR.bin">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
@@ -483,4 +489,28 @@
     </None>
   </ItemGroup>
 
+  <Target Name="BuildUxtuConsoleHost" DependsOnTargets="_GetAppHostPaths;ResolveReferences"
+          Condition="'$(AppHostSourcePath)' != ''"
+          Inputs="$(AppHostSourcePath);$(MSBuildProjectFullPath);$(ApplicationIcon);cli.manifest"
+          Outputs="$(IntermediateOutputPath)$(CliExecutableName)">
+    <WriteLinesToFile File="$(IntermediateOutputPath)CliHostResources.cs"
+                      Lines="internal static class CliHostResources { }" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <Csc Sources="$(IntermediateOutputPath)CliHostResources.cs" References="@(ReferencePath)"
+         OutputAssembly="$(IntermediateOutputPath)CliHostResources.dll" TargetType="library"
+         NoConfig="true" NoStandardLib="true" Win32Icon="$(ApplicationIcon)" Win32Manifest="cli.manifest" />
+    <CreateAppHost AppHostSourcePath="$(AppHostSourcePath)"
+                   AppHostDestinationPath="$(IntermediateOutputPath)$(CliExecutableName)"
+                   AppBinaryName="$(AssemblyName)$(TargetExt)"
+                   IntermediateAssembly="$(IntermediateOutputPath)CliHostResources.dll"
+                   WindowsGraphicalUserInterface="false" />
+  </Target>
+
+  <Target Name="IncludeUxtuConsoleHost" AfterTargets="_ComputeNETCoreBuildOutputFiles"
+          DependsOnTargets="BuildUxtuConsoleHost" Condition="'$(AppHostSourcePath)' != ''">
+    <ItemGroup>
+      <None Include="$(IntermediateOutputPath)$(CliExecutableName)" Link="$(CliExecutableName)"
+            CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+      <FileWrites Include="$(IntermediateOutputPath)$(CliExecutableName);$(IntermediateOutputPath)CliHostResources.cs;$(IntermediateOutputPath)CliHostResources.dll" />
+    </ItemGroup>
+  </Target>
 </Project>

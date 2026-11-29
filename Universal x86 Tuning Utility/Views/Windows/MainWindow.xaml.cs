@@ -69,6 +69,7 @@ namespace Universal_x86_Tuning_Utility.Views.Windows
             SetupNavigationService(pageProvider);
 
             SetupUI();
+            LastAppliedSettingsService.Changed += OnLastAppliedSettingsChanged;
             Loaded += async (_, _) => { try { await _runtime.StartAsync(); } catch (Exception error) { DiagnosticLogger.LogError(error, "Failed to start application runtime"); } };
         }
 
@@ -107,6 +108,7 @@ namespace Universal_x86_Tuning_Utility.Views.Windows
 
         protected override void OnClosed(EventArgs e)
         {
+            LastAppliedSettingsService.Changed -= OnLastAppliedSettingsChanged;
             base.OnClosed(e);
             Application.Current.Shutdown();
         }
@@ -249,10 +251,13 @@ namespace Universal_x86_Tuning_Utility.Views.Windows
                     return;
                 }
 
-                var command = preset.commandValue ?? string.Empty;
+                var command = PresetCatalogService.GetCustomCommands(preset);
                 if (!string.IsNullOrWhiteSpace(command))
                 {
-                    await RyzenAdj_To_UXTU.TranslateAsync(command, appliedName: presetName);
+                    if (preset.IsAmdOC)
+                        await RyzenAdj_To_UXTU.TranslateHardwarePresetAsync(command, presetName);
+                    else
+                        await RyzenAdj_To_UXTU.TranslateAsync(command, appliedName: presetName);
                     ToastNotification.ShowToastNotification("Preset Applied", "Your custom preset settings have been applied!");
                 }
 
@@ -299,8 +304,23 @@ namespace Universal_x86_Tuning_Utility.Views.Windows
             return RyzenAdj_To_UXTU.TranslateAsync(commands, appliedName: context.Item1, localizeAppliedName: context.Item2);
         }
 
+        private void OnLastAppliedSettingsChanged(object? sender, EventArgs e)
+        {
+            if (LastAppliedSettingsService.Current?.FromAutomation == true)
+                RefreshTrayPremadePresetChecks();
+        }
+
         private void RefreshTrayPremadePresetChecks()
         {
+            if (LastAppliedSettingsService.Current?.FromAutomation == true)
+            {
+                miTrayEcoPreset.IsChecked = Settings.Default.premadePreset == 0;
+                miTrayBalancedPreset.IsChecked = Settings.Default.premadePreset == 1;
+                miTrayPerformancePreset.IsChecked = Settings.Default.premadePreset == 2;
+                miTrayExtremePreset.IsChecked = Settings.Default.premadePreset == 3;
+                return;
+            }
+
             var command = Settings.Default.CommandString;
             miTrayEcoPreset.IsChecked = !string.IsNullOrWhiteSpace(PremadePresets.EcoPreset) && string.Equals(command, PremadePresets.EcoPreset, StringComparison.Ordinal);
             miTrayBalancedPreset.IsChecked = !string.IsNullOrWhiteSpace(PremadePresets.BalPreset) && string.Equals(command, PremadePresets.BalPreset, StringComparison.Ordinal);
@@ -319,6 +339,7 @@ namespace Universal_x86_Tuning_Utility.Views.Windows
             _closing = true;
             try
             {
+                await ((App)Application.Current).StopAutomationAsync();
                 await _runtime.StopAsync();
                 await ViewModels.PageViewModel.StopAllAsync();
                 Settings.Default.isAdaptiveModeRunning = false;

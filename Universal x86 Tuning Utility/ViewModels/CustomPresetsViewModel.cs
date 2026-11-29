@@ -10,8 +10,10 @@ using CommunityToolkit.Mvvm.Input;
 using CpuAffinityUtility;
 using Universal_x86_Tuning_Utility.Properties;
 using Universal_x86_Tuning_Utility.Scripts;
+using Universal_x86_Tuning_Utility.Scripts.AMD_Backend;
 using Universal_x86_Tuning_Utility.Scripts.ASUS;
 using Universal_x86_Tuning_Utility.Scripts.GPUs.NVIDIA;
+using Universal_x86_Tuning_Utility.Scripts.Intel_Backend;
 using Universal_x86_Tuning_Utility.Scripts.Misc;
 using Universal_x86_Tuning_Utility.Services;
 
@@ -19,6 +21,283 @@ namespace Universal_x86_Tuning_Utility.ViewModels;
 
 public partial class CustomPresetsViewModel : PageViewModel, ICustomPresetCommandState
 {
+        public sealed partial class IntelTuningField : ObservableObject
+        {
+            public string Key { get; }
+            private readonly string label;
+            private readonly string format;
+            private readonly int? slot;
+            public string Label => slot.HasValue ? LocalizationService.Format(label, slot.Value) : LocalizationService.Get(label);
+            public string Format => LocalizationService.Get(format);
+            public int Minimum { get; }
+            public int Maximum { get; }
+            [ObservableProperty] private bool _isEnabled;
+            [ObservableProperty] private double _number;
+
+            public IntelTuningField(string key, string label, string format, int minimum, int maximum, int? slot = null)
+            {
+                Key = key;
+                this.label = label;
+                this.format = format;
+                this.slot = slot;
+                Minimum = minimum;
+                Maximum = maximum;
+                Number = minimum;
+            }
+
+            public string PresetValue => FormattableString.Invariant($"{(int)Number}");
+
+            internal void RefreshText()
+            {
+                OnPropertyChanged(nameof(Label));
+                OnPropertyChanged(nameof(Format));
+            }
+
+            public void Load(string? value)
+            {
+                IsEnabled = !string.IsNullOrWhiteSpace(value);
+
+                Number = int.TryParse(value, out int number) ? number : Minimum;
+            }
+        }
+
+        public sealed partial class IntelCurvePointRow : ObservableObject
+        {
+            public int Index { get; }
+            private readonly int? ratio;
+            private readonly int? current;
+            public string Label => LocalizationService.Format("Point {0}", Index) + (ratio.HasValue ? $" (×{ratio})" : "");
+            public string Description => current.HasValue
+                ? LocalizationService.Format("Current offset: {0:+0;-0;0} mV", current.Value)
+                : LocalizationService.Get("Current offset not read.");
+            [ObservableProperty] private bool _isEnabled;
+            [ObservableProperty] private double _offset;
+
+            public IntelCurvePointRow(int index, int? ratio, int? current, int? saved)
+            {
+                Index = index;
+                this.ratio = ratio;
+                this.current = current;
+                IsEnabled = saved.HasValue;
+                Offset = saved ?? current ?? 0;
+            }
+
+            internal void RefreshText()
+            {
+                OnPropertyChanged(nameof(Label));
+                OnPropertyChanged(nameof(Description));
+            }
+        }
+
+        public ObservableCollection<IntelTuningField> IntelClockFields { get; } = new();
+        public ObservableCollection<IntelTuningField> IntelPlatformFields { get; } = new();
+        public ObservableCollection<IntelTuningField> IntelEfficientRatios { get; } = new();
+        private int[] intelEfficientReadback = Array.Empty<int>();
+        [ObservableProperty] private bool _isIntelUncoreEnabled;
+        [ObservableProperty] private double _intelUncoreMinimum = 4;
+        [ObservableProperty] private double _intelUncoreMaximum = 4;
+        public ObservableCollection<IntelCurvePointRow> IntelCorePoints { get; } = new();
+        public ObservableCollection<IntelCurvePointRow> IntelRingPoints { get; } = new();
+        private IReadOnlyList<IntelVfPoint> intelCoreReadback = Array.Empty<IntelVfPoint>();
+        private IReadOnlyList<IntelVfPoint> intelRingReadback = Array.Empty<IntelVfPoint>();
+        [ObservableProperty] private Visibility _intelUncoreVisibility = Visibility.Collapsed;
+        [ObservableProperty] private Visibility _intelClockVisibility = Visibility.Collapsed;
+        [ObservableProperty] private Visibility _intelPlatformVisibility = Visibility.Collapsed;
+        [ObservableProperty] private Visibility _intelCurveVisibility = Visibility.Collapsed;
+        private string? intelCurveStatusKey = "Read current V/F points";
+        private string[] intelUnavailableCurves = Array.Empty<string>();
+        public string IntelReadCurvesLabel => LocalizationService.Get("Read current V/F points");
+        public string IntelCurveStatus => intelCurveStatusKey != null
+            ? LocalizationService.Get(intelCurveStatusKey)
+            : string.Join(Environment.NewLine, intelUnavailableCurves.Select(label =>
+                LocalizationService.Format("No V/F points available: {0}.", LocalizationService.Get(label))));
+
+        internal void RefreshTuningText()
+        {
+            OnPropertyChanged(nameof(AmdCpuTuneDescription));
+            OnPropertyChanged(nameof(IntelCurveStatus));
+            OnPropertyChanged(nameof(IntelReadCurvesLabel));
+            foreach (var row in IntelClockFields.Concat(IntelPlatformFields).Concat(IntelEfficientRatios)) row.RefreshText();
+            foreach (var row in IntelCorePoints.Concat(IntelRingPoints)) row.RefreshText();
+        }
+
+        public IReadOnlyList<Visibility> IntelRatioSlotVisibility => Enumerable.Range(0, 8)
+            .Select(slot => slot < (clockRatio?.Length ?? 0) ? Visibility.Visible : Visibility.Collapsed).ToArray();
+
+        public IReadOnlyDictionary<string, string> IntelAdvancedSettings
+        {
+            get
+            {
+                var settings = IntelClockFields.Concat(IntelPlatformFields).Where(field => field.IsEnabled)
+                    .ToDictionary(field => field.Key, field => field.PresetValue, StringComparer.Ordinal);
+                if (IntelUncoreVisibility == Visibility.Visible && IsIntelUncoreEnabled)
+                    settings.Add("intel-uncore", FormattableString.Invariant($"{(int)IntelUncoreMinimum},{(int)IntelUncoreMaximum}"));
+                var efficient = IntelEfficientRatios.TakeWhile(field => field.IsEnabled).Select(field => field.PresetValue).ToArray();
+                if (efficient.Length != 0) settings.Add("intel-ratio-e", string.Join("-", efficient));
+                if (IntelCurveVisibility == Visibility.Visible)
+                {
+                    AddCurve("intel-vf-core", IntelCorePoints);
+                    AddCurve("intel-vf-ring", IntelRingPoints);
+                }
+                return settings;
+
+                void AddCurve(string key, IEnumerable<IntelCurvePointRow> rows)
+                {
+                    var value = string.Join(",", rows.Where(row => row.IsEnabled)
+                        .Select(row => FormattableString.Invariant($"{row.Index}:{(int)row.Offset}")));
+                    if (value.Length != 0) settings.Add(key, value);
+                }
+            }
+        }
+
+        private static T ReadIntelCapability<T>(Func<T> probe, T fallback)
+        {
+            try { return probe(); }
+            catch (Exception ex)
+            {
+                DiagnosticLogger.LogDebug($"Intel capability {probe.Method.Name} is unavailable: {ex.Message}");
+                return fallback;
+            }
+        }
+
+        private void InitialiseIntelTuningFields(bool hasUncore, bool hasGraphics, IReadOnlySet<string> platformControls)
+        {
+            IntelClockFields.Clear();
+            if (hasGraphics) IntelClockFields.Add(
+                new IntelTuningField("intel-gt-ratio", "Integrated Graphics Ratio", "Set the maximum ratio for the integrated graphics.", 4, 83));
+            AddFields(IntelPlatformFields,
+                new("intel-tcc-offset", "Thermal Activation Offset (°C)", "Degrees Celsius below the factory thermal target.", 0, 63),
+                new("intel-vr-current", "VR Current Limit (A)", "Set the voltage regulator current limit on supported processors.", 1, 300),
+                new("intel-prefetch-disable", "P-core Prefetch Disable Mask", "Add 1 for L2, 2 for L2 adjacent-line, 4 for DCU and 8 for DCU IP. Zero enables all four.", 0, 15));
+            IntelUncoreVisibility = hasUncore ? Visibility.Visible : Visibility.Collapsed;
+            IntelClockVisibility = hasUncore || hasGraphics || intelEfficientReadback.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            IntelPlatformVisibility = IntelPlatformFields.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+            IntelCurveVisibility = IntelTuningCommands.SupportsCurve(Family.CPUModel) ? Visibility.Visible : Visibility.Collapsed;
+
+            void AddFields(ObservableCollection<IntelTuningField> target, params IntelTuningField[] fields)
+            {
+                target.Clear();
+                foreach (var field in fields)
+                    if (platformControls.Contains(field.Key)) target.Add(field);
+            }
+        }
+
+        private void LoadIntelAdvancedSettings(IReadOnlyDictionary<string, string>? settings)
+        {
+            foreach (var field in IntelClockFields.Concat(IntelPlatformFields))
+                field.Load(settings?.GetValueOrDefault(field.Key));
+            var uncore = settings?.GetValueOrDefault("intel-uncore");
+            IsIntelUncoreEnabled = IntelUncoreVisibility == Visibility.Visible && uncore != null && IntelTuningCommands.IsValid("intel-uncore", uncore);
+            var range = IsIntelUncoreEnabled ? IntelTuningCommands.ParseList(uncore!, ',') : new[] { 4, 4 };
+            IntelUncoreMinimum = range[0];
+            IntelUncoreMaximum = range[1];
+
+            IntelEfficientRatios.Clear();
+            if (IntelTuningCommands.SupportsHybridRatios(Family.CPUModel))
+            {
+                var value = settings?.GetValueOrDefault("intel-ratio-e");
+                var ratios = value != null && IntelTuningCommands.IsValid("intel-ratio-e", value) ?
+                    IntelTuningCommands.ParseList(value, '-') : Array.Empty<int>();
+                for (int index = 0; index < intelEfficientReadback.Length; index++)
+                {
+                    var row = new IntelTuningField("intel-ratio-e", "E-core Ratio {0}",
+                        "Enable the earlier E-core ratios first.", 4, 83, index + 1);
+                    if (index < ratios.Length) row.Load(FormattableString.Invariant($"{ratios[index]}"));
+                    else row.Number = intelEfficientReadback[index];
+                    IntelEfficientRatios.Add(row);
+                }
+            }
+
+            if (IntelCurveVisibility == Visibility.Visible)
+            {
+                ReloadIntelPointRows(IntelCorePoints, intelCoreReadback, settings?.GetValueOrDefault("intel-vf-core"));
+                ReloadIntelPointRows(IntelRingPoints, intelRingReadback, settings?.GetValueOrDefault("intel-vf-ring"));
+            }
+            else
+            {
+                IntelCorePoints.Clear();
+                IntelRingPoints.Clear();
+            }
+        }
+
+        private static void ReloadIntelPointRows(ObservableCollection<IntelCurvePointRow> rows,
+            IReadOnlyList<IntelVfPoint> reported, string? saved)
+        {
+            var offsets = new Dictionary<int, int>();
+            if (saved != null && IntelTuningCommands.TryPoints(saved, out var points))
+                foreach (var point in points) offsets.Add(point.Index, point.Millivolts);
+            var readings = reported.ToDictionary(point => point.Index);
+            rows.Clear();
+            foreach (int index in readings.Keys.Union(offsets.Keys).OrderBy(index => index))
+            {
+                var found = readings.TryGetValue(index, out var reading);
+                int? offset = offsets.TryGetValue(index, out int value) ? value : null;
+                rows.Add(new IntelCurvePointRow(index, found ? reading.Ratio : null,
+                    found ? reading.OffsetMillivolts : null, offset));
+            }
+        }
+
+        private bool ValidateIntelOptions()
+        {
+            if (Family.TYPE != Family.ProcessorType.Intel) return true;
+            foreach (var field in IntelClockFields.Concat(IntelPlatformFields))
+            {
+                if (!field.IsEnabled || IntelTuningCommands.IsValid(field.Key, field.PresetValue)) continue;
+                _interaction.ShowError($"{field.Label}: {field.Format}");
+                return false;
+            }
+            if (IntelEfficientRatios.SkipWhile(row => row.IsEnabled).Any(row => row.IsEnabled))
+            {
+                _interaction.ShowError(LocalizationService.Get("Enable the earlier E-core ratios first."));
+                return false;
+            }
+            if (IsIntelUncoreEnabled && IntelUncoreMinimum > IntelUncoreMaximum)
+            {
+                _interaction.ShowError(LocalizationService.Get("The minimum uncore ratio cannot exceed the maximum."));
+                return false;
+            }
+            if (IsIntelPL1Enabled && IsIntelPL2Enabled && IntelPL2 < IntelPL1)
+            {
+                _interaction.ShowError(LocalizationService.Get("Intel PL2 must be at least PL1."));
+                return false;
+            }
+            return true;
+        }
+
+        [RelayCommand]
+        private Task ReadIntelCurvesAsync() => RunCommandAsync(async () =>
+        {
+            if (Family.TYPE != Family.ProcessorType.Intel || IntelCurveVisibility != Visibility.Visible) return;
+            intelCurveStatusKey = "Reading Intel V/F points.";
+            OnPropertyChanged(nameof(IntelCurveStatus));
+            var (core, ring) = await Task.Run(() => (ReadCurve(false), ReadCurve(true)));
+            if (IsDisposed) return;
+            var settings = IntelAdvancedSettings;
+            if (core != null) intelCoreReadback = core;
+            if (ring != null) intelRingReadback = ring;
+            ReloadIntelPointRows(IntelCorePoints, intelCoreReadback, settings.GetValueOrDefault("intel-vf-core"));
+            ReloadIntelPointRows(IntelRingPoints, intelRingReadback, settings.GetValueOrDefault("intel-vf-ring"));
+            intelCurveStatusKey = null;
+            var unavailable = new List<string>();
+            if (core is not { Count: > 0 }) unavailable.Add("P-core Offsets (mV)");
+            if (ring is not { Count: > 0 }) unavailable.Add("Ring/Cache Offsets (mV)");
+            intelUnavailableCurves = unavailable.ToArray();
+            OnPropertyChanged(nameof(IntelCurveStatus));
+        });
+
+        private static IReadOnlyList<IntelVfPoint>? ReadCurve(bool ring)
+        {
+            try
+            {
+                return Intel_Management.ReadVfPoints(ring);
+            }
+            catch (Exception ex)
+            {
+                DiagnosticLogger.LogDebug($"Intel V/F read failed (ring: {ring}): {ex.Message}");
+                return null;
+            }
+        }
+
         [ObservableProperty]
         private ObservableCollection<string> _powerPresetOptions = new();
 
@@ -373,14 +652,17 @@ public partial class CustomPresetsViewModel : PageViewModel, ICustomPresetComman
         [ObservableProperty]
         private Visibility _amdCpuTuneVisibility = Visibility.Collapsed;
 
+        public Visibility AmdCpuVoltageVisibility => RyzenManualTuning.SupportsVoltage(Family.FAM)
+            ? Visibility.Visible : Visibility.Collapsed;
+        public string AmdCpuTuneDescription => LocalizationService.Get(AmdCpuVoltageVisibility == Visibility.Visible
+            ? "Set Ryzen CPU clocks and voltage."
+            : "Set Ryzen CPU clocks.");
+
         [ObservableProperty]
         private bool _isAmdOCEnabled = false;
 
         [ObservableProperty]
         private double _amdCpuClk = 400;
-
-        [ObservableProperty]
-        private Visibility _amdCpuClkVisibility = Visibility.Visible;
 
         [ObservableProperty]
         private double _amdVID = 512;
@@ -691,7 +973,6 @@ public partial class CustomPresetsViewModel : PageViewModel, ICustomPresetComman
                     Family.RyzenFamily.Lucienne or
                     Family.RyzenFamily.Renoir))
                     AmdApuiGPUClkVisibility = Visibility.Collapsed;
-                if (SystemInformation.PowerStatus.BatteryChargeStatus != BatteryChargeStatus.NoSystemBattery) AmdCpuTuneVisibility = Visibility.Collapsed;
 
                 if (Family.FAM < Family.RyzenFamily.Renoir) AmdSoftClkVisibility = Visibility.Visible;
                 
@@ -765,14 +1046,26 @@ public partial class CustomPresetsViewModel : PageViewModel, ICustomPresetComman
                 APUiGPUClkMinimum = 100;
                 APUiGPUClkMinimum = 100;
 
-                AmdCpuClkVisibility = Visibility.Collapsed;
                 AmdPBOVisibility = Visibility.Collapsed;
                 AmdCpuTuneVisibility = Visibility.Collapsed;
                 AmdCOVisibility = Visibility.Collapsed;
 
-                clockRatio = new int[8];
+                IntelBalVisibility = Visibility.Collapsed;
 
-                IntelRatioC1 = IntelRatioC2 = IntelRatioC3 = IntelRatioC4 = IntelRatioC5 = IntelRatioC6 = IntelRatioC7 = IntelRatioC8 = 0;
+                var capabilities = await Task.Run(() => (
+                    Core: ReadIntelCapability(Intel_Management.ReadClockRatios, Array.Empty<int>()),
+                    Efficient: ReadIntelCapability(Intel_Management.ReadEfficientClockRatios, Array.Empty<int>()),
+                    Uncore: ReadIntelCapability(Intel_Management.HasUncoreRatios, false),
+                    Graphics: ReadIntelCapability(Intel_Management.HasGraphicsRatio, false),
+                    Platform: new[] { "intel-tcc-offset", "intel-vr-current", "intel-prefetch-disable" }
+                        .Where(name => ReadIntelCapability(() => Intel_Management.HasPlatformControl(name), false))
+                        .ToHashSet(StringComparer.Ordinal)));
+                if (IsDisposed) return;
+                clockRatio = capabilities.Core;
+                intelEfficientReadback = capabilities.Efficient;
+                InitialiseIntelTuningFields(capabilities.Uncore, capabilities.Graphics, capabilities.Platform);
+                IntelCoreRatioVisibility = clockRatio.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+                OnPropertyChanged(nameof(IntelRatioSlotVisibility));
                 // Get the names of all the stored presets
                 IEnumerable<string> presetNames = presetManager.GetPresetNames();
 
@@ -793,6 +1086,10 @@ public partial class CustomPresetsViewModel : PageViewModel, ICustomPresetComman
 
             if (Family.FAM == Family.RyzenFamily.Renoir || Family.FAM == Family.RyzenFamily.Lucienne || Family.FAM == Family.RyzenFamily.Mendocino || Family.FAM == Family.RyzenFamily.Rembrandt || Family.FAM == Family.RyzenFamily.PhoenixPoint || Family.FAM == Family.RyzenFamily.PhoenixPoint2 || Family.FAM == Family.RyzenFamily.HawkPoint) AmdApuiGPUClkVisibility = Visibility.Visible;
 
+            AmdCpuTuneVisibility = (Family.TYPE is Family.ProcessorType.Amd_Apu or Family.ProcessorType.Amd_Desktop_Cpu) &&
+                RyzenManualTuning.SupportsClock(Family.FAM) ? Visibility.Visible : Visibility.Collapsed;
+            OnPropertyChanged(nameof(AmdCpuVoltageVisibility));
+            OnPropertyChanged(nameof(AmdCpuTuneDescription));
             await InitializeHardwareAsync();
         }
 
@@ -800,14 +1097,23 @@ public partial class CustomPresetsViewModel : PageViewModel, ICustomPresetComman
         [RelayCommand]
         private async Task ApplyPresetAsync()
         {
-            string commandValues = "";
-
-            commandValues = getCommandValues();
-
-            if (commandValues != "" && commandValues != null)
+            if (!ValidateIntelOptions() || !ValidateRyzenManualOptions()) return;
+            var commandValues = getCommandValues();
+            if (!string.IsNullOrWhiteSpace(commandValues))
             {
-                await _application.ApplyAsync(commandValues, appliedName: GetSelectedPresetName());
-                _interaction.Notify("Preset Applied", $"Your custom preset settings have been applied!");
+                try
+                {
+                    if (Family.TYPE == Family.ProcessorType.Intel || IsAmdOCEnabled)
+                        await RyzenAdj_To_UXTU.TranslateHardwarePresetAsync(commandValues, GetSelectedPresetName());
+                    else
+                        await _application.ApplyAsync(commandValues, appliedName: GetSelectedPresetName());
+                }
+                catch (Exception ex)
+                {
+                    _interaction.ShowError(ex.Message + Environment.NewLine + "Earlier settings in this preset may already have taken effect.");
+                    return;
+                }
+                _interaction.Notify("Preset Applied", "Your custom preset settings have been applied!");
             }
 
             Settings.Default.CommandString = commandValues;
@@ -818,6 +1124,7 @@ public partial class CustomPresetsViewModel : PageViewModel, ICustomPresetComman
         [RelayCommand]
         private void SavePreset()
         {
+            if (!ValidateIntelOptions() || !ValidateRyzenManualOptions()) return;
             if (!PresetNameText.Contains("PM -"))
             {
                 if (Family.TYPE == Family.ProcessorType.Amd_Apu)
@@ -1188,7 +1495,7 @@ public partial class CustomPresetsViewModel : PageViewModel, ICustomPresetComman
                             isIntelPL1 = (bool)IsIntelPL1Enabled,
                             isIntelPL2 = (bool)IsIntelPL2Enabled,
                             IsIntelVolt = (bool)IsIntelUVEnabled,
-                            IsIntelBal = (bool)IsIntelBalEnabled,
+                            IntelAdvancedSettings = new Dictionary<string, string>(IntelAdvancedSettings),
 
                             isNVIDIA = (bool)IsNVEnabled,
                             nvMaxCoreClk = (int)NVMaxCore,
@@ -1312,9 +1619,9 @@ public partial class CustomPresetsViewModel : PageViewModel, ICustomPresetComman
             return string.IsNullOrWhiteSpace(name) ? null : name;
         }
 
-        private void ReloadPresetList()
+        private void ReloadPresetList(string? selection = null)
         {
-            var selectedPreset = GetSelectedPresetName() ?? Settings.Default.cstmPreset;
+            var selectedPreset = selection ?? GetSelectedPresetName() ?? Settings.Default.cstmPreset;
             presetManager = new PresetManager(Settings.Default.Path + GetPresetFileName());
             var presetNames = presetManager.GetPresetNames()
                 .Where(name => !string.IsNullOrWhiteSpace(name))
@@ -1469,7 +1776,7 @@ public partial class CustomPresetsViewModel : PageViewModel, ICustomPresetComman
                     NVMem = myPreset.nvMemClk;
                     if(myPreset.nvPower > 0) NVPower = myPreset.nvPower;
 
-                    IsAmdOCEnabled = myPreset.IsAmdOC;
+                    IsAmdOCEnabled = AmdCpuTuneVisibility == Visibility.Visible && myPreset.IsAmdOC;
                     AmdCpuClk = myPreset.amdClock;
                     AmdVID = myPreset.amdVID;
 
@@ -1616,7 +1923,7 @@ public partial class CustomPresetsViewModel : PageViewModel, ICustomPresetComman
                     NVMem = myPreset.nvMemClk;
                     if (myPreset.nvPower > 0) NVPower = myPreset.nvPower;
 
-                    IsAmdOCEnabled = myPreset.IsAmdOC;
+                    IsAmdOCEnabled = AmdCpuTuneVisibility == Visibility.Visible && myPreset.IsAmdOC;
                     AmdCpuClk = myPreset.amdClock;
                     AmdVID = myPreset.amdVID;
 
@@ -1713,19 +2020,28 @@ public partial class CustomPresetsViewModel : PageViewModel, ICustomPresetComman
                     IntelCacheUV = myPreset.IntelVoltCache;
                     IntelSAUV = myPreset.IntelVoltSA;
 
-                    IsIntelBalEnabled = myPreset.IsIntelBal;
+                    LoadIntelAdvancedSettings(myPreset.IntelAdvancedSettings);
+                    IsIntelBalEnabled = false;
                     IntelCpuBal = myPreset.IntelBalCPU;
                     IntelGpuBal = myPreset.IntelBalGPU;
 
                     IsIntelRatioCoreEnabled = myPreset.isIntelClockRatio;
-                    IntelRatioC1 = myPreset.intelClockRatioC1;
-                    IntelRatioC2 = myPreset.intelClockRatioC2;
-                    IntelRatioC3 = myPreset.intelClockRatioC3;
-                    IntelRatioC4 = myPreset.intelClockRatioC4;
-                    IntelRatioC5 = myPreset.intelClockRatioC5;
-                    IntelRatioC6 = myPreset.intelClockRatioC6;
-                    IntelRatioC7 = myPreset.intelClockRatioC7;
-                    IntelRatioC8 = myPreset.intelClockRatioC8;
+                    IntelRatioC1 = ReferenceEquals(myPreset, DefaultIntelPreset) && clockRatio?.Length >= 1
+                        ? clockRatio[0] : myPreset.intelClockRatioC1;
+                    IntelRatioC2 = ReferenceEquals(myPreset, DefaultIntelPreset) && clockRatio?.Length >= 2
+                        ? clockRatio[1] : myPreset.intelClockRatioC2;
+                    IntelRatioC3 = ReferenceEquals(myPreset, DefaultIntelPreset) && clockRatio?.Length >= 3
+                        ? clockRatio[2] : myPreset.intelClockRatioC3;
+                    IntelRatioC4 = ReferenceEquals(myPreset, DefaultIntelPreset) && clockRatio?.Length >= 4
+                        ? clockRatio[3] : myPreset.intelClockRatioC4;
+                    IntelRatioC5 = ReferenceEquals(myPreset, DefaultIntelPreset) && clockRatio?.Length >= 5
+                        ? clockRatio[4] : myPreset.intelClockRatioC5;
+                    IntelRatioC6 = ReferenceEquals(myPreset, DefaultIntelPreset) && clockRatio?.Length >= 6
+                        ? clockRatio[5] : myPreset.intelClockRatioC6;
+                    IntelRatioC7 = ReferenceEquals(myPreset, DefaultIntelPreset) && clockRatio?.Length >= 7
+                        ? clockRatio[6] : myPreset.intelClockRatioC7;
+                    IntelRatioC8 = ReferenceEquals(myPreset, DefaultIntelPreset) && clockRatio?.Length >= 8
+                        ? clockRatio[7] : myPreset.intelClockRatioC8;
                 }
             }
             catch (Exception ex)
@@ -1741,11 +2057,19 @@ public partial class CustomPresetsViewModel : PageViewModel, ICustomPresetComman
         [RelayCommand]
         private async Task UndoOverclockAsync()
         {
-            IsAmdOCEnabled = false;
-            await _application.ApplyAsync("--disable-oc ");
-            await _application.ApplyAsync(getCommandValues(), appliedName: GetSelectedPresetName());
-            Settings.Default.CommandString = getCommandValues();
-            Settings.Default.Save();
+            try
+            {
+                await RyzenAdj_To_UXTU.TranslateHardwarePresetAsync("--disable-oc", GetSelectedPresetName());
+                IsAmdOCEnabled = false;
+                var commands = getCommandValues();
+                await _application.ApplyAsync(commands, appliedName: GetSelectedPresetName());
+                Settings.Default.CommandString = commands;
+                Settings.Default.Save();
+            }
+            catch (Exception ex)
+            {
+                _interaction.ShowError(ex.Message);
+            }
             UndoVisibility = Visibility.Collapsed;
             await _application.ApplyAsync("--disable-oc ");
         }
@@ -1829,9 +2153,38 @@ public partial class CustomPresetsViewModel : PageViewModel, ICustomPresetComman
             Family.ProcessorType.Amd_Desktop_Cpu => "amdDtCpuPresets.json",
             _ => "intelPresets.json"
         };
+        private bool ValidateRyzenManualOptions()
+        {
+            if (!IsAmdOCEnabled || Family.TYPE is not (Family.ProcessorType.Amd_Apu or Family.ProcessorType.Amd_Desktop_Cpu))
+                return true;
+            try
+            {
+                RyzenManualTuning.BuildCommands(Family.FAM, AmdCpuClk, AmdVID);
+                return true;
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+            {
+                _interaction.ShowError(LocalizationService.Get(ex.Message));
+                return false;
+            }
+        }
+
         public string getCommandValues() => _commands.Build(this, new PresetHardwareContext(Family.TYPE, Family.FAM, Settings.Default.isASUS, Display.uniqueRefreshRates, clockRatio?.Length ?? 0));
         partial void OnSelectedPresetNameChanged(string value) { if (!isUpdatingPresetValues && presetManager != null) updateValues(value); }
-        protected override void OnActivated() => ReloadPresetList();
+        protected override void OnActivated()
+        {
+            LastAppliedSettingsService.Changed -= RefreshOnAutomation;
+            LastAppliedSettingsService.Changed += RefreshOnAutomation;
+            ReloadPresetList(Settings.Default.cstmPreset);
+        }
+
+        protected override void OnDeactivated() => LastAppliedSettingsService.Changed -= RefreshOnAutomation;
+
+        private void RefreshOnAutomation(object? sender, EventArgs e)
+        {
+            if (!IsActive || LastAppliedSettingsService.Current?.FromAutomation != true) return;
+            ReloadPresetList(Settings.Default.cstmPreset);
+        }
         public override async Task StopAsync()
         {
             var baseStop = base.StopAsync();

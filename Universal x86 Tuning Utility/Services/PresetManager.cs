@@ -1,4 +1,4 @@
-﻿using Newtonsoft.Json;
+using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -35,6 +35,8 @@ namespace Universal_x86_Tuning_Utility.Services
         public int dtCpuEDC { get; set; }
 
         public int boostProfile { get; set; }
+
+        public Dictionary<string, string>? IntelAdvancedSettings { get; set; }
 
         public int IntelPL1 { get; set; }
         public int IntelPL2 { get; set; }

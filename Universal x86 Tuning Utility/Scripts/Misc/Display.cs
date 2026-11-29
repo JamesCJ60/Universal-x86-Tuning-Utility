@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -143,7 +143,7 @@ namespace Universal_x86_Tuning_Utility.Scripts.Misc
             return refreshRates;
         }
 
-        public static void ChangeDisplaySettings(string targetDisplayName, int newRefreshRate)
+        public static void ChangeDisplaySettings(string targetDisplayName, int newRefreshRate, bool strict = false)
         {
             DEVMODE devMode = new DEVMODE();
             devMode.dmSize = (short)Marshal.SizeOf(devMode);
@@ -158,28 +158,31 @@ namespace Universal_x86_Tuning_Utility.Scripts.Misc
 
                 if (result == DISP_CHANGE_SUCCESSFUL)
                 {
-                    Console.WriteLine("\nDisplay settings changed successfully.");
+                    if (!strict) Console.WriteLine("\nDisplay settings changed successfully.");
                 }
                 else
                 {
+                    if (strict) throw new InvalidOperationException($"Windows rejected the refresh rate (code {result}).");
                     Console.WriteLine("\nFailed to change display settings.");
                 }
             }
             else
             {
+                if (strict) throw new InvalidOperationException("Could not retrieve current display settings.");
                 Console.WriteLine("\nFailed to retrieve current display settings.");
             }
         }
 
-        public static void ApplySettings(int newHz)
+        public static void ApplySettings(int newHz, bool strict = false)
         {
             targetDisplayName = FindLaptopScreen();
             if (newHz > 0)
             {
-                Display.ChangeDisplaySettings(Display.targetDisplayName, newHz);
+                Display.ChangeDisplaySettings(Display.targetDisplayName, newHz, strict);
             }
             else
             {
+                if (strict) throw new ArgumentException("The refresh rate must be positive.");
                 Console.WriteLine("Invalid input format.");
             }
         }

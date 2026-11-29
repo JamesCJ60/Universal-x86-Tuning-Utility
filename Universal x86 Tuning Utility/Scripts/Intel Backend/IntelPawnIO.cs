@@ -1,4 +1,4 @@
-﻿using Microsoft.Win32;
+using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 using System;
 using System.IO;
@@ -309,54 +309,34 @@ namespace Universal_x86_Tuning_Utility.Scripts.Intel_Backend
             DisposeMutex(ref _msrMutex);
         }
 
-        public ulong ReadMsr(uint msr)
+        public T WithMsrLock<T>(Func<T> operation)
         {
             ThrowIfDisposed();
+            var mutex = _msrMutex ?? throw new InvalidOperationException("The Intel MSR lock is unavailable.");
+            if (!WaitForMutex(mutex, 250))
+                throw new TimeoutException("The Intel MSR interface is busy.");
 
-            if (!WaitForMutex(_msrMutex, 50))
-                throw new InvalidOperationException("Could not obtain MSR mutex.");
-
-            try
-            {
-                long[] output = _msrPawnIo.Execute(
-                    IOCTL_READ_MSR,
-                    new[] { unchecked((long)msr) },
-                    1);
-
-                return output.Length == 0 ? 0 : unchecked((ulong)output[0]);
-            }
-            finally
-            {
-                SafeReleaseMutex(_msrMutex);
-            }
+            try { return operation(); }
+            finally { SafeReleaseMutex(mutex); }
         }
 
-        public void WriteMsr(uint msr, ulong value)
+        public ulong ReadMsr(uint msr) => WithMsrLock(() =>
         {
-            ThrowIfDisposed();
+            var output = new long[1];
+            int status = _msrPawnIo.ExecuteHr(IOCTL_READ_MSR, new[] { (long)msr }, 1, output, 1, out uint count);
+            if (status != 0 || count != 1)
+                throw new InvalidOperationException($"PawnIO could not read Intel MSR 0x{msr:X} (status 0x{status:X8}, returned {count}).");
+            return unchecked((ulong)output[0]);
+        });
 
-            if (!WaitForMutex(_msrMutex, 50))
-                throw new InvalidOperationException("Could not obtain MSR mutex.");
-
-            try
-            {
-                int hr = _msrPawnIo.ExecuteHr(
-                    IOCTL_WRITE_MSR,
-                    new[] { unchecked((long)msr), unchecked((long)value) },
-                    2,
-                    Array.Empty<long>(),
-                    0,
-                    out _);
-
-                if (hr != 0)
-                    throw new InvalidOperationException(
-                        $"MSR write failed. MSR=0x{msr:X}, HRESULT=0x{hr:X8}");
-            }
-            finally
-            {
-                SafeReleaseMutex(_msrMutex);
-            }
-        }
+        public void WriteMsr(uint msr, ulong value) => WithMsrLock(() =>
+        {
+            int status = _msrPawnIo.ExecuteHr(IOCTL_WRITE_MSR, new[] { (long)msr, unchecked((long)value) }, 2,
+                Array.Empty<long>(), 0, out _);
+            if (status != 0)
+                throw new InvalidOperationException($"PawnIO rejected the write to Intel MSR 0x{msr:X} (status 0x{status:X8}).");
+            return true;
+        });
 
         public ulong GetMchbarAddress()
         {

@@ -1,348 +1,223 @@
-﻿using Microsoft.Win32;
 using System;
+using System.Collections.Generic;
+using System.ComponentModel;
 using System.IO;
-using System.Linq;
-using System.Threading;
-using System.Windows;
-using Universal_x86_Tuning_Utility.Properties;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics.X86;
 
-namespace Universal_x86_Tuning_Utility.Scripts.Intel_Backend
+namespace Universal_x86_Tuning_Utility.Scripts.Intel_Backend;
+
+public static class Intel_Management
 {
-    public static class Intel_Management
+    private static readonly object Sync = new();
+    private static IntelPawnIO? device;
+    private static IntelPawnIo? module;
+
+    public static void Deinitialize()
     {
-        private static readonly object objLock = new object();
-        private static readonly object initializationLock = new object();
-
-        public static string BaseDir = Settings.Default.Path;
-
-        private static IntelPawnIo? msrPawnIo;
-        private static IntelPawnIo? mchbarPawnIo;
-        private static IntelPawnIO? intelPawnIO;
-
-        private static string? MCHBAR;
-
-        public static void Initialise()
+        lock (Sync)
         {
-            lock (initializationLock)
-            {
-                if (intelPawnIO != null && intelPawnIO.IsLoaded)
-                    return;
-
-                try
-                {
-                    string? msrPath = ResolveIntelModulePath("IntelMSR.bin");
-
-                    if (msrPath == null)
-                    {
-                        Misc.DiagnosticLogger.LogError(
-                            new FileNotFoundException("IntelMSR.bin not found."),
-                            "Failed to initialise Intel PawnIO.");
-                        return;
-                    }
-
-                    msrPawnIo = IntelPawnIo.LoadModuleFromFile(msrPath);
-
-                    string? mchbarPath = ResolveIntelModulePath("IntelMCHBAR.bin");
-
-                    if (mchbarPath != null)
-                        mchbarPawnIo = IntelPawnIo.LoadModuleFromFile(mchbarPath);
-
-                    if (msrPawnIo == null || !msrPawnIo.IsLoaded)
-                    {
-                        Misc.DiagnosticLogger.LogError(
-                            new InvalidOperationException("IntelMSR.bin failed to load."),
-                            "Failed to initialise Intel PawnIO.");
-                        return;
-                    }
-
-                    intelPawnIO = new IntelPawnIO(msrPawnIo, mchbarPawnIo);
-                    intelPawnIO.Open();
-
-                    DetermineIntelMCHBAR();
-                }
-                catch (Exception ex)
-                {
-                    Misc.DiagnosticLogger.LogError(ex, "Failed to initialise Intel PawnIO.");
-                }
-            }
+            device?.Dispose();
+            module?.Dispose();
+            device = null;
+            module = null;
         }
-
-        public static void Deinitialize()
-        {
-            lock (initializationLock)
-            {
-                try
-                {
-                    intelPawnIO?.Close();
-
-                    msrPawnIo?.Close();
-                    mchbarPawnIo?.Close();
-
-                    intelPawnIO = null;
-                    msrPawnIo = null;
-                    mchbarPawnIo = null;
-                    MCHBAR = null;
-                }
-                catch
-                {
-                }
-            }
-        }
-
-        public static void changeTDPAll(int pl)
-        {
-            try
-            {
-                EnsureInitialised();
-                runIntelTDPChangeMSR(pl, pl);
-            }
-            catch (Exception ex)
-            {
-                Misc.DiagnosticLogger.LogError(ex, "Failed to change Intel TDP MSR.");
-            }
-        }
-
-        public static void changeTDP(int pl1, int pl2)
-        {
-            try
-            {
-                EnsureInitialised();
-                runIntelTDPChangeMSR(pl1, Math.Max(pl1 + 2, pl2));
-            }
-            catch (Exception ex)
-            {
-                Misc.DiagnosticLogger.LogError(ex, "Failed to change Intel PL1 and PL2 MSRs.");
-            }
-        }
-
-        public static void changePowerBalance(int value, int cpuOrGpu)
-        {
-            if (value < 0 || value > 31)
-                return;
-
-            try
-            {
-                EnsureInitialised();
-
-                if (cpuOrGpu == 0)
-                    changePowerBalance(0x63A, value);
-
-                if (cpuOrGpu == 1)
-                    changePowerBalance(0x642, value);
-            }
-            catch (Exception ex)
-            {
-                Misc.DiagnosticLogger.LogError(ex, "Failed to change Intel power balance.");
-            }
-        }
-
-        public static void changeVoltageOffset(int value, int voltagePlane)
-        {
-            try
-            {
-                EnsureInitialised();
-
-                ulong command = voltagePlane switch
-                {
-                    0 => 0x80000011UL,
-                    1 => 0x80000111UL,
-                    2 => 0x80000211UL,
-                    3 => 0x80000411UL,
-                    _ => 0UL
-                };
-
-                if (command == 0)
-                    return;
-
-                ulong data = unchecked((uint)((int)Math.Round(value * 1.024) << 21));
-                ulong msrValue = (command << 32) | data;
-
-                intelPawnIO!.WriteMsr(0x150, msrValue);
-
-                Thread.Sleep(100);
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(ex.ToString());
-            }
-        }
-
-        public static void changeClockRatioOffset(int[] clockRatios)
-        {
-            try
-            {
-                EnsureInitialised();
-
-                if (clockRatios == null || clockRatios.Length == 0)
-                    return;
-
-                ulong value = 0;
-                int ratioCount = Math.Min(clockRatios.Length, 8);
-                for (int i = 0; i < ratioCount; ++i)
-                    value = (value << 8) | (byte)Math.Clamp(clockRatios[i], 0, 255);
-
-                intelPawnIO!.WriteMsr(0x1AD, value);
-
-                Thread.Sleep(100);
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(ex.ToString());
-            }
-        }
-
-        public static int[] readClockRatios()
-        {
-            try
-            {
-                EnsureInitialised();
-
-                ulong value = intelPawnIO!.ReadMsr(0x1AD);
-                int[] intParts = new int[8];
-
-                for (int i = 0; i < 8; i++)
-                    intParts[i] = (int)((value >> ((7 - i) * 8)) & 0xFF);
-
-                return intParts;
-            }
-            catch
-            {
-                return Array.Empty<int>();
-            }
-        }
-
-        public static int changeGpuClock(int value)
-        {
-            /*
-             * Not currently supported.
-             *
-             */
-            return -1;
-        }
-
-        private static void runIntelTDPChangeMSR(int pl1TDP, int pl2TDP)
-        {
-            try
-            {
-                EnsureInitialised();
-
-                if (pl1TDP <= 0 || pl2TDP < 0)
-                    return;
-
-                lock (objLock)
-                {
-                    uint high = 0x00438000u | ((uint)(pl2TDP * 8) & 0xFFFu);
-                    uint low = 0x00DD8000u | ((uint)((pl1TDP - 1) * 8) & 0xFFFu);
-
-                    ulong value = ((ulong)high << 32) | low;
-
-                    intelPawnIO!.WriteMsr(0x610, value);
-
-                    Thread.Sleep(100);
-                }
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(ex.ToString());
-            }
-        }
-
-        private static void changePowerBalance(uint address, int value)
-        {
-            try
-            {
-                EnsureInitialised();
-
-                intelPawnIO!.WriteMsr(address, unchecked((ulong)value));
-
-                Thread.Sleep(100);
-            }
-            catch (Exception ex)
-            {
-                Misc.DiagnosticLogger.LogError(ex, "Failed to change Intel power balance via MSR.");
-            }
-        }
-
-        public static void checkDriverBlockRegistry()
-        {
-            try
-            {
-                RegistryKey? myKey = Registry.LocalMachine.OpenSubKey(
-                    @"SYSTEM\CurrentControlSet\Control\CI\Config",
-                    true);
-
-                if (myKey != null)
-                {
-                    object? value = myKey.GetValue("VulnerableDriverBlocklistEnable");
-
-                    if (value?.ToString() == "1")
-                    {
-                        myKey.SetValue(
-                            "VulnerableDriverBlocklistEnable",
-                            "0",
-                            RegistryValueKind.String);
-                    }
-
-                    myKey.Close();
-                }
-            }
-            catch { }
-        }
-
-        public static void determineCPU()
-        {
-            checkDriverBlockRegistry();
-            EnsureInitialised();
-            DetermineIntelMCHBAR();
-        }
-
-        private static bool DetermineIntelMCHBAR()
-        {
-            try
-            {
-                EnsureInitialised();
-
-                if (intelPawnIO == null || !intelPawnIO.HasMchbar)
-                    return false;
-
-                ulong mchbar = intelPawnIO.GetMchbarAddress();
-
-                if (mchbar == 0)
-                    return false;
-
-                MCHBAR = "0x" + mchbar.ToString("X");
-
-                return true;
-            }
-            catch
-            {
-                return false;
-            }
-        }
-
-        private static void EnsureInitialised()
-        {
-            if (intelPawnIO != null && intelPawnIO.IsLoaded)
-                return;
-
-            Initialise();
-        }
-
-        private static string? ResolveIntelModulePath(string fileName)
-        {
-            string binName = Path.ChangeExtension(fileName, ".bin");
-
-            string[] candidates =
-            {
-                Path.Combine(BaseDir, "Assets", "Intel", "PawnIO", binName),
-                Path.Combine(BaseDir, "Assets", "Intel", "PawnIO", fileName),
-
-                binName,
-                fileName
-            };
-
-            return candidates.FirstOrDefault(File.Exists);
-        }
-
     }
+
+    private static IntelPawnIO GetDevice()
+    {
+        if (device?.IsLoaded == true) return device;
+        if (Family.TYPE != Family.ProcessorType.Intel)
+            throw new NotSupportedException("Intel tuning requires an Intel processor.");
+        var path = Path.Combine(AppContext.BaseDirectory, "Assets", "Intel", "PawnIO", "IntelMSR.bin");
+        var loaded = IntelPawnIo.LoadModuleFromFile(path);
+        if (!loaded.IsLoaded)
+        {
+            loaded.Dispose();
+            throw new InvalidOperationException("PawnIO could not load the signed Intel MSR module. Check that PawnIO is installed and accessible.");
+        }
+
+        var candidate = new IntelPawnIO(loaded);
+        try
+        {
+            candidate.Open();
+            module = loaded;
+            device = candidate;
+            return candidate;
+        }
+        catch
+        {
+            candidate.Dispose();
+            loaded.Dispose();
+            throw;
+        }
+    }
+
+    private static T Access<T>(Func<IntelRegisterTuning, T> operation)
+    {
+        lock (Sync)
+        {
+            var pawn = GetDevice();
+            return pawn.WithMsrLock(() => operation(new IntelRegisterTuning(pawn.ReadMsr, pawn.WriteMsr)));
+        }
+    }
+
+    internal static IReadOnlyList<IntelVfPoint> ReadVfPoints(bool ring)
+    {
+        if (!IntelTuningCommands.SupportsCurve(Family.CPUModel))
+            throw new NotSupportedException("This Intel processor model is not supported for V/F point tuning.");
+        return Access(registers => registers.ReadPoints(ring ? (byte)2 : (byte)0));
+    }
+
+    internal static int[] ReadClockRatios() => Access(registers => registers.ReadRatios(0x1AD));
+
+    internal static bool HasUncoreRatios() => Access(registers => registers.HasUncoreRatios());
+
+    internal static bool HasGraphicsRatio() => Access(registers => registers.HasGraphicsRatio());
+
+    internal static bool HasPlatformControl(string name)
+    {
+        if (!IntelTuningCommands.IsAvailable(name, Family.CPUModel)) return false;
+        return name switch
+        {
+            "intel-tcc-offset" => Access(registers => registers.HasWritableTemperatureOffset()),
+            "intel-vr-current" => Access(registers => registers.HasWritableLegacyVrCurrent()),
+            "intel-prefetch-disable" => Access(registers =>
+            {
+                VisitPrefetchCores(registers.ReadPrefetchControl, firstOnly: true);
+                return true;
+            }),
+            _ => false
+        };
+    }
+
+    internal static int[] ReadEfficientClockRatios() =>
+        IntelTuningCommands.SupportsHybridRatios(Family.CPUModel) && IsHybrid()
+            ? Access(registers => registers.ReadRatios(0x650))
+            : Array.Empty<int>();
+
+    internal static void ApplyCommand(string name, string value)
+    {
+        if (name is "intel-bal-cpu" or "intel-bal-gpu")
+            throw new NotSupportedException("Intel PP0/PP1 power balance registers are read-only in PawnIO.");
+        if (name == "intel-gpu")
+            throw new NotSupportedException("The legacy Intel graphics clock command is unsupported. Use an Intel graphics ratio instead.");
+        if (Family.TYPE != Family.ProcessorType.Intel || !IntelTuningCommands.IsAvailable(name, Family.CPUModel))
+            throw new NotSupportedException("This Intel setting is not supported on the detected processor model.");
+        if (!IntelTuningCommands.IsValid(name, value))
+            throw new ArgumentException($"Invalid value for --{name}.");
+
+        Access(registers =>
+        {
+            switch (name)
+            {
+                case "intel-pl":
+                    var limits = IntelTuningCommands.ParseList(value, ',');
+                    registers.SetPackageLimits(limits[0], limits[^1]);
+                    break;
+                case "intel-pl1":
+                    registers.SetPackageLimits(IntelTuningCommands.ParseInt(value), null);
+                    break;
+                case "intel-pl2":
+                    registers.SetPackageLimits(null, IntelTuningCommands.ParseInt(value));
+                    break;
+                case "intel-ratio":
+                    registers.SetRatios(0x1AD, IntelTuningCommands.ParseList(value, '-'));
+                    break;
+                case "intel-ratio-e":
+                    if (!IsHybrid()) throw new NotSupportedException("No Intel hybrid architecture was detected.");
+                    registers.SetRatios(0x650, IntelTuningCommands.ParseList(value, '-'));
+                    break;
+                case "intel-uncore":
+                    var range = IntelTuningCommands.ParseList(value, ',');
+                    registers.SetUncoreRatios(range[0], range[1]);
+                    break;
+                case "intel-tcc-offset":
+                    registers.SetTemperatureOffset(IntelTuningCommands.ParseInt(value), Family.CPUModel is 0xAA or 0xAC or 0xC5 or 0xC6);
+                    break;
+                case "intel-vr-current":
+                    registers.SetLegacyVrCurrent(IntelTuningCommands.ParseInt(value));
+                    break;
+                case "intel-prefetch-disable":
+                    int mask = IntelTuningCommands.ParseInt(value);
+                    VisitPrefetchCores(() => registers.SetPrefetchDisableMask(mask), firstOnly: false);
+                    break;
+                case "intel-vf-core": case "intel-vf-ring":
+                    IntelTuningCommands.TryPoints(value, out var points);
+                    registers.SetPoints(name == "intel-vf-ring" ? (byte)2 : (byte)0, points);
+                    break;
+                case "intel-gt-ratio":
+                    registers.SetGraphicsRatio(IntelTuningCommands.ParseInt(value));
+                    break;
+                default:
+                    byte domain = name switch
+                    {
+                        "intel-volt-cpu" => 0,
+                        "intel-volt-gpu" => 1,
+                        "intel-volt-cache" => 2,
+                        "intel-volt-sa" => 4,
+                        _ => throw new ArgumentException("Unknown Intel setting.")
+                    };
+                    registers.SetDomainOffset(domain, IntelTuningCommands.ParseInt(value));
+                    break;
+            }
+            return true;
+        });
+    }
+
+    private static bool IsHybrid() => X86Base.IsSupported && X86Base.CpuId(0, 0).Eax >= 0x1A &&
+        (X86Base.CpuId(7, 0).Edx & (1 << 15)) != 0;
+
+    private static void VisitPrefetchCores(Action action, bool firstOnly)
+    {
+        var thread = GetCurrentThread();
+        ushort groups = GetActiveProcessorGroupCount();
+        bool hybrid = IsHybrid();
+        var handled = 0;
+
+        for (ushort group = 0; group < groups; group++)
+        {
+            uint count = GetActiveProcessorCount(group);
+            for (int cpu = 0; cpu < Math.Min(count, 64u); cpu++)
+            {
+                var target = new GroupAffinity { Group = group, Mask = (nuint)(1UL << cpu) };
+                if (!SetThreadGroupAffinity(thread, in target, out var previous))
+                    throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not select a logical processor for Intel prefetch tuning.");
+                try
+                {
+                    if (hybrid && ((uint)X86Base.CpuId(0x1A, 0).Eax >> 24) != 0x40) continue;
+                    action();
+                    if (firstOnly) return;
+                    handled++;
+                }
+                finally
+                {
+                    if (!SetThreadGroupAffinity(thread, in previous, out _))
+                        throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not restore the original processor affinity.");
+                }
+            }
+        }
+        if (handled == 0) throw new NotSupportedException("No supported Intel P-cores were available for prefetch tuning.");
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GroupAffinity
+    {
+        internal nuint Mask;
+        internal ushort Group;
+        private ushort Reserved0, Reserved1, Reserved2;
+    }
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr GetCurrentThread();
+
+    [DllImport("kernel32.dll")]
+    private static extern ushort GetActiveProcessorGroupCount();
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetActiveProcessorCount(ushort group);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetThreadGroupAffinity(IntPtr thread, in GroupAffinity affinity, out GroupAffinity previous);
 }

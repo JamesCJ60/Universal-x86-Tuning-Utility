@@ -3,7 +3,7 @@ using System.Windows;
 
 namespace Universal_x86_Tuning_Utility.Services
 {
-    public sealed record LastAppliedSettings(string Arguments, string? PresetName, bool LocalizePresetName);
+    public sealed record LastAppliedSettings(string Arguments, string? PresetName, bool LocalizePresetName, bool FromAutomation = false);
 
     public static class LastAppliedSettingsService
     {
@@ -23,19 +23,21 @@ namespace Universal_x86_Tuning_Utility.Services
             }
         }
 
-        public static void Update(string arguments, string? presetName, bool localizePresetName)
+        public static void Update(string arguments, string? presetName, bool localizePresetName, bool fromAutomation = false)
         {
+            var notifyEvenWhenUnchanged = fromAutomation;
             LastAppliedSettings value;
             lock (Sync)
             {
-                if (string.IsNullOrWhiteSpace(presetName) && string.Equals(current?.Arguments, arguments, StringComparison.Ordinal))
+                if (!fromAutomation && string.IsNullOrWhiteSpace(presetName) && string.Equals(current?.Arguments, arguments, StringComparison.Ordinal))
                 {
                     presetName = current?.PresetName;
                     localizePresetName = current?.LocalizePresetName ?? false;
+                    fromAutomation = current?.FromAutomation ?? false;
                 }
 
-                value = new LastAppliedSettings(arguments, presetName, localizePresetName);
-                if (value == current)
+                value = new LastAppliedSettings(arguments, presetName, localizePresetName, fromAutomation);
+                if (value == current && !notifyEvenWhenUnchanged)
                 {
                     return;
                 }

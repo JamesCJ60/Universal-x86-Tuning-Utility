@@ -43,6 +43,7 @@ namespace Universal_x86_Tuning_Utility.ViewModels
             InitializeViewModel();
             LocalizationService.CultureChanged += OnCultureChanged;
             LastAppliedSettingsService.Changed += OnLastAppliedSettingsChanged;
+            RefreshLastAppliedSettings();
         }
 
         public ICommand NavigateCommand => _navigateCommand ??= new RelayCommand<string>(OnNavigate);

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.CodeDom;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -168,8 +168,9 @@ namespace RyzenSmu
                 ("power-saving", true, 0x12),
                 ("max-performance", true, 0x11),
                 ("enable-oc", true, 0x2f),
+                ("enable-oc", false, 0x17),
                 ("disable-oc", true, 0x30),
-                ("disable-oc", false, 0x1d),
+                ("disable-oc", false, 0x18),
                 ("oc-clk", true, 0x31),
                 ("oc-clk", false, 0x19),
                 ("per-core-oc-clk", true, 0x32),
@@ -274,11 +275,8 @@ namespace RyzenSmu
                 ("apu-slow-limit", false, 0x34),
                 ("enable-oc", false, 0x17),
                 ("disable-oc", false, 0x18),
-                ("oc-clk", true, 0x31),
                 ("oc-clk", false, 0x19),
-                ("per-core-oc-clk", true, 0x32),
                 ("per-core-oc-clk", false, 0x1a),
-                ("oc-volt", false, 0x1b),
                 ("gfx-clk", false, 0x1c),
                 ("set-coper", true, 0x4b),
                 ("set-coper", false, 0x53),
@@ -289,6 +287,14 @@ namespace RyzenSmu
                 ("dgpu-skin-temp", true, 0x34),
                 ("dgpu-skin-temp", false, 0x92)
             };
+
+            if (Family.FAM is Family.RyzenFamily.Rembrandt or Family.RyzenFamily.PhoenixPoint)
+            {
+                commands.Add(("enable-oc", true, 0x57));
+                commands.Add(("disable-oc", true, 0x58));
+                commands.Add(("oc-clk", true, 0x59));
+                commands.Add(("per-core-oc-clk", true, 0x5a));
+            }
 
             SMUCommands.commands = commands;
         }
@@ -630,8 +636,13 @@ namespace RyzenSmu
         public static Smu RyzenAccess = new Smu();
         public static bool UseHsmp { get; set; }
 
+        internal static bool Supports(string commandName) => _commandIndex.ContainsKey(commandName);
+
         public static bool applySettings(string commandName, uint value)
         {
+            if (RyzenManualTuning.IsManualCommand(commandName) &&
+                !RyzenManualTuning.IsValidCommand(Family.FAM, commandName, value))
+                throw new ArgumentException("Invalid manual Ryzen tuning value for this processor.");
             uint[] args = new uint[6];
             args[0] = value;
             return Execute(commandName, args);

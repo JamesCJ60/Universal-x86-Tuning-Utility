@@ -63,8 +63,7 @@ namespace Universal_x86_Tuning_Utility
         }
 
         public static string version = "26.3.2";
-        private Mutex mutex;
-        private const string MutexName = "UniversalX86TuningUtility";
+        private AutomationPipe? _automationPipe;
 
         public static readonly string SCALE_MODELS_JSON_PATH = ".\\ScaleModels.json";
         public static readonly string LOGS_FOLDER = ".\\logs\\";
@@ -270,26 +269,7 @@ namespace Universal_x86_Tuning_Utility
                     return;
                 }
 
-                bool createdNew;
-                mutex = new Mutex(true, MutexName, out createdNew);
-
-                if (!createdNew)
-                {
-                    _logger.LogWarning("Another instance is already running. Signalling it to show.");
-
-                    try
-                    {
-                        using var showEvent = EventWaitHandle.OpenExisting($"{MutexName}.Show");
-                        showEvent.Set();
-                    }
-                    catch (WaitHandleCannotBeOpenedException)
-                    {
-                        _logger.LogWarning("Existing instance found, but show event not available.");
-                    }
-
-                    Shutdown();
-                    return;
-                } else StartSingleInstanceListener();
+                StartSingleInstanceListener();
 
                 if (File.Exists("C:\\Universal.x86.Tuning.Utility.V2.msi"))
                     File.Delete("C:\\Universal.x86.Tuning.Utility.V2.msi");
@@ -318,7 +298,9 @@ namespace Universal_x86_Tuning_Utility
                     }
                 }
 
+                AutomationCommands.RestoreLastApplied();
                 await _host.StartAsync();
+                _automationPipe = new AutomationPipe(Dispatcher);
                 _ = RunPostStartupTasksAsync();
             }
             catch (Exception ex)
@@ -385,33 +367,20 @@ namespace Universal_x86_Tuning_Utility
         }
 
         private EventWaitHandle? _showEvent;
-        private CancellationTokenSource? _showListenerCts;
+        private RegisteredWaitHandle? _showRegistration;
 
         private void StartSingleInstanceListener()
         {
-            _showEvent = new EventWaitHandle(
-                initialState: false,
-                mode: EventResetMode.AutoReset,
-                name: $"{MutexName}.Show");
-
-            _showListenerCts = new CancellationTokenSource();
-
-            Task.Run(() =>
-            {
-                while (!_showListenerCts.IsCancellationRequested)
-                {
-                    _showEvent.WaitOne();
-                    // Must switch to UI thread
-                    Application.Current.Dispatcher.Invoke(BringMainWindowToFront);
-                }
-            });
+            _showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, Program.ShowEventName);
+            _showRegistration = ThreadPool.RegisterWaitForSingleObject(_showEvent,
+                (_, _) => Dispatcher.BeginInvoke(new Action(BringMainWindowToFront)), null, Timeout.Infinite, false);
         }
 
         protected override void OnExit(ExitEventArgs e)
         {
-            _showListenerCts?.Cancel();
+            _showRegistration?.Unregister(null);
             _showEvent?.Dispose();
-            mutex?.Dispose();
+            _automationPipe?.Dispose();
             base.OnExit(e);
         }
 
@@ -511,6 +480,8 @@ namespace Universal_x86_Tuning_Utility
         /// <summary>
         /// Occurs when the application is closing.
         /// </summary>
+        internal Task StopAutomationAsync() => _automationPipe?.StopAsync() ?? Task.CompletedTask;
+
         private async void OnExit(object sender, ExitEventArgs e)
         {
             if (_host == null) return;

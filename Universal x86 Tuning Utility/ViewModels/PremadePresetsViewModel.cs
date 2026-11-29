@@ -46,7 +46,7 @@ public partial class PremadePresetsViewModel : PageViewModel
         _interaction = interaction;
     }
 
-    protected override async Task InitializeAsync()
+    protected override Task InitializeAsync()
     {
         PremadePresets.SetPremadePresets();
         PackageImage = new BitmapImage(PremadePresets.uri);
@@ -59,8 +59,34 @@ public partial class PremadePresetsViewModel : PageViewModel
                 Title = "Premade Presets - Framework Laptop 13 (AMD Ryzen 7040U Series)";
             CertifiedVisibility = Title == "Premade Presets" ? Visibility.Collapsed : Visibility.Visible;
         }
-        if (Settings.Default.premadePreset is >= 0 and <= 3)
-            await ApplyAsync(Settings.Default.premadePreset.ToString());
+        LastAppliedSettingsService.Changed += RefreshOnAutomation;
+        return Task.CompletedTask;
+    }
+
+    protected override void OnActivated()
+    {
+        var current = LastAppliedSettingsService.Current;
+        RefreshSelection(Settings.Default.premadePreset, current?.FromAutomation == true ? current.Arguments : null);
+    }
+
+    public override void Dispose()
+    {
+        LastAppliedSettingsService.Changed -= RefreshOnAutomation;
+        base.Dispose();
+    }
+
+    private void RefreshOnAutomation(object? sender, EventArgs e)
+    {
+        if (!IsDisposed && LastAppliedSettingsService.Current?.FromAutomation == true)
+            RefreshSelection(Settings.Default.premadePreset, LastAppliedSettingsService.Current.Arguments);
+    }
+
+    private void RefreshSelection(int index, string? commands = null)
+    {
+        SelectedIndex = index;
+        PresetName = index >= 0 && index < Names.Length ? Names[index] + " Preset" : "";
+        Description = index >= 0 && index < Names.Length ? Descriptions[index] : "";
+        Commands = index >= 0 && index < Names.Length ? commands ?? _catalog.GetCommands($"PM - {PresetName}") : "";
     }
 
     [RelayCommand]
@@ -70,10 +96,7 @@ public partial class PremadePresetsViewModel : PageViewModel
         var name = Names[selected];
         var commands = _catalog.GetCommands($"PM - {name} Preset");
         await _application.ApplyAsync(commands, appliedName: name + " Preset", localizeAppliedName: true);
-        SelectedIndex = selected;
-        PresetName = name + " Preset";
-        Description = Descriptions[selected];
-        Commands = commands;
+        RefreshSelection(selected, commands);
         Settings.Default.CommandString = commands;
         Settings.Default.premadePreset = selected;
         Settings.Default.Save();

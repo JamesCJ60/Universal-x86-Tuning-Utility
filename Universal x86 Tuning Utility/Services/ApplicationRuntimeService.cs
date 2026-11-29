@@ -87,10 +87,11 @@ public sealed class ApplicationRuntimeService : IDisposable
                 if (!Settings.Default.ApplyOnStart || string.IsNullOrWhiteSpace(Settings.Default.CommandString))
                     return;
 
+                var savedCommands = Settings.Default.CommandString;
                 await Task.Run(GetBatteryStatus);
 
                 bool isCharging = statuscode == 2 || statuscode == 6 || statuscode == 7 || statuscode == 8;
-                string commands = Settings.Default.CommandString;
+                string commands = savedCommands;
                 string? preset = null;
 
                 if (isCharging && !string.IsNullOrWhiteSpace(Settings.Default.acCommandString))
@@ -126,6 +127,9 @@ public sealed class ApplicationRuntimeService : IDisposable
                     }
                 }
 
+                if (!string.Equals(savedCommands, Settings.Default.CommandString, StringComparison.Ordinal))
+                    return;
+
                 Settings.Default.CommandString = commands;
                 Settings.Default.Save();
 
@@ -152,7 +156,8 @@ public sealed class ApplicationRuntimeService : IDisposable
             commands.Contains("--set-coall=", StringComparison.OrdinalIgnoreCase) ||
             commands.Contains("--set-coper=", StringComparison.OrdinalIgnoreCase) ||
             commands.Contains("--set-cogfx=", StringComparison.OrdinalIgnoreCase) ||
-            commands.Contains("--intel-volt-", StringComparison.OrdinalIgnoreCase);
+            (commands.Contains("--intel-volt-", StringComparison.OrdinalIgnoreCase) ||
+             commands.Contains("--intel-vf-", StringComparison.OrdinalIgnoreCase));
 
         private static bool IsShiftPressed() => (GetAsyncKeyState(0x10) & 0x8000) != 0;
 
