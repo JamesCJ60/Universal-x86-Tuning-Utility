@@ -114,7 +114,7 @@
   "Application behaviour": "应用程序行为",
   "Language": "语言",
   "Start on system boot": "系统启动时运行",
-  "Start minimised": "最小化启动",
+  "Start in the system tray": "启动时隐藏到系统托盘",
   "Minimise instead of closing": "关闭时最小化",
   "Reapply settings on start": "启动时重新应用设置",
   "Automatically reapply every": "自动重新应用间隔",

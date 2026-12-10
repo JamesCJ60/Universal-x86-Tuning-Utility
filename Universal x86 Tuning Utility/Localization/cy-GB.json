@@ -88,7 +88,7 @@
   "Application behaviour": "Ymddygiad y rhaglen",
   "Language": "Iaith",
   "Start on system boot": "Cychwyn wrth gychwyn y system",
-  "Start minimised": "Cychwyn wedi'i leihau",
+  "Start in the system tray": "Cychwyn yn yr hambwrdd system",
   "Minimise instead of closing": "Lleihau yn lle cau",
   "Reapply settings on start": "Ailgymhwyso gosodiadau wrth gychwyn",
   "Automatically reapply every": "Ailgymhwyso'n awtomatig bob",

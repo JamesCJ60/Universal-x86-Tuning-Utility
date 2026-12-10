@@ -88,7 +88,7 @@
   "Application behaviour": "Поведінка заявки",
   "Language": "Українська",
   "Start on system boot": "початок завантаження системи",
-  "Start minimised": "Почати мініміс",
+  "Start in the system tray": "Запускати в області сповіщень",
   "Minimise instead of closing": "Мініміз замість закриття",
   "Reapply settings on start": "Відновити налаштування на старті",
   "Automatically reapply every": "Автоматично повторюється кожен",

@@ -88,7 +88,7 @@
   "Application behaviour": "พฤติกรรมของโปรแกรม",
   "Language": "ภาษา",
   "Start on system boot": "เริ่มเมื่อระบบบูต",
-  "Start minimised": "เริ่มย่อหาย",
+  "Start in the system tray": "เริ่มทำงานในถาดระบบ",
   "Minimise instead of closing": "ย่อหายแทนการปิด",
   "Reapply settings on start": "ตั้งค่าเมื่อเริ่มโปรแกรม",
   "Automatically reapply every": "เก็บเกี่ยวได้โดยอัตโนมัติ",

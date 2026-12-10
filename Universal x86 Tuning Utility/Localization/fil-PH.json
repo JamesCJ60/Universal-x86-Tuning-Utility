@@ -88,7 +88,7 @@
   "Application behaviour": "Pagkakapit sa paggawi",
   "Language": "Wika",
   "Start on system boot": "Magsimula sa system boot",
-  "Start minimised": "Nagsimula ng minimise",
+  "Start in the system tray": "Simulan sa system tray",
   "Minimise instead of closing": "Bawasan sa halip na magsara",
   "Reapply settings on start": "Mga Pag - aani sa pasimula",
   "Automatically reapply every": "Aanihin nang awtomatiko ang bawat isa",

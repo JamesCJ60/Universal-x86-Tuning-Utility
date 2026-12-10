@@ -6,7 +6,6 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:loc="clr-namespace:Universal_x86_Tuning_Utility.Services"
     xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
-    xmlns:tray="clr-namespace:Wpf.Ui.Tray.Controls;assembly=Wpf.Ui.Tray"
     x:Name="mainWindow"
     Title="{Binding ViewModel.ApplicationTitle, Mode=OneWay}"
     Width="1080"
@@ -155,15 +154,11 @@
             </ui:NavigationView.Resources>
         </ui:NavigationView>
 
-        <tray:NotifyIcon x:Name="niTray"
-                         LeftClick="NotifyIcon_LeftClick"
-                         FocusOnLeftClick="False"
-                         Icon="pack://application:,,,/Assets/applicationIcon-256.png"
-                         MenuOnRightClick="True"
-                         TooltipText="Universal x86 Tuning Utility">
-            <tray:NotifyIcon.Menu>
-                <ContextMenu Opened="TrayMenu_Opened">
+        <Border Visibility="Collapsed">
+            <Border.ContextMenu>
+                <ContextMenu x:Name="TrayMenu" Opened="TrayMenu_Opened">
                     <MenuItem x:Name="miPremadePresets"
+                              Loaded="TraySubmenu_Loaded"
                               Header="{loc:Localise Key='Premade Presets'}"
                               SubmenuOpened="TrayPremadePresets_SubmenuOpened">
                         <MenuItem x:Name="miTrayEcoPreset"
@@ -188,6 +183,7 @@
                                   Click="TrayPremadePreset_Click" />
                     </MenuItem>
                     <MenuItem x:Name="miCustomPresets"
+                              Loaded="TraySubmenu_Loaded"
                               Header="{loc:Localise Key='Custom Presets'}" />
                     <Separator />
                     <MenuItem x:Name="miClose"
@@ -195,7 +191,7 @@
                               Tag="close"
                               Click="miClose_Click" />
                 </ContextMenu>
-            </tray:NotifyIcon.Menu>
-        </tray:NotifyIcon>
+            </Border.ContextMenu>
+        </Border>
     </Grid>
 </ui:FluentWindow>

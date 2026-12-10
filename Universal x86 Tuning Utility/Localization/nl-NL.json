@@ -88,7 +88,7 @@
   "Application behaviour": "Toepassingsgedrag",
   "Language": "Taal",
   "Start on system boot": "Starten met systeem opstarten",
-  "Start minimised": "Starten tot een minimum",
+  "Start in the system tray": "Starten in het systeemvak",
   "Minimise instead of closing": "Minimaliseren in plaats van sluiten",
   "Reapply settings on start": "Instellingen opnieuw toepassen bij starten",
   "Automatically reapply every": "Automatisch elke",

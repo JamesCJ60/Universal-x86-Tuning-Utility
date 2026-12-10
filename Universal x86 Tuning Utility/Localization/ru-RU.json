@@ -88,7 +88,7 @@
   "Application behaviour": "Прикладное поведение",
   "Language": "Язык языка",
   "Start on system boot": "Запуск системной загрузки",
-  "Start minimised": "Начать с минимума",
+  "Start in the system tray": "Запускать в области уведомлений",
   "Minimise instead of closing": "Минимизация вместо закрытия",
   "Reapply settings on start": "Повторить настройки для старта",
   "Automatically reapply every": "Автоматически повторно использовать каждый",

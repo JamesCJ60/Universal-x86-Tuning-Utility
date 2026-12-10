@@ -114,7 +114,7 @@
   "Application behaviour": "アプリケーションの動作",
   "Language": "言語",
   "Start on system boot": "システム起動時に開始",
-  "Start minimised": "最小化して開始",
+  "Start in the system tray": "通知領域で起動",
   "Minimise instead of closing": "閉じる代わりに最小化",
   "Reapply settings on start": "起動時に設定を再適用",
   "Automatically reapply every": "自動再適用の間隔",

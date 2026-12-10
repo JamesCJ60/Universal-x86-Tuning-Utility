@@ -62,7 +62,7 @@ namespace Universal_x86_Tuning_Utility
             return _host.Services.GetService(typeof(T)) as T;
         }
 
-        public static string version = "26.3.2";
+        public static string version = "26.4.0";
         private AutomationPipe? _automationPipe;
 
         public static readonly string SCALE_MODELS_JSON_PATH = ".\\ScaleModels.json";

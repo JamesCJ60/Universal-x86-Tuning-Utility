@@ -137,7 +137,7 @@
   "Application behaviour": "Application behaviour",
   "Language": "Language",
   "Start on system boot": "Start on system boot",
-  "Start minimised": "Start minimised",
+  "Start in the system tray": "Start in the system tray",
   "Minimise instead of closing": "Minimise instead of closing",
   "Reapply settings on start": "Reapply settings on start",
   "Automatically reapply every": "Automatically reapply every",

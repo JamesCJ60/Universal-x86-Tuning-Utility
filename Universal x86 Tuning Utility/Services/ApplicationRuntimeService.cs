@@ -418,7 +418,7 @@ public sealed class ApplicationRuntimeService : IDisposable
                     //Check if RyzenAdjArguments is populated
                     if (commands != null && commands != "")
                     {
-                        await RyzenAdj_To_UXTU.TranslateAsync(commands, isAutoReapply: true);
+                        await RyzenAdj_To_UXTU.ReapplySavedPresetAsync(commands);
                     }
 
                     if (autoReapply.Interval != TimeSpan.FromSeconds((int)Settings.Default.AutoReapplyTime))

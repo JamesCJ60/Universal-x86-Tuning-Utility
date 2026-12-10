@@ -215,7 +215,7 @@ namespace Universal_x86_Tuning_Utility.Services
                     ApplyTree(VisualTreeHelper.GetChild(dependencyObject, index), visited);
                 }
 
-                foreach (var child in LogicalTreeHelper.GetChildren(dependencyObject).OfType<object>())
+                foreach (var child in LogicalTreeHelper.GetChildren(dependencyObject).OfType<object>().ToArray())
                 {
                     ApplyTree(child, visited);
                 }

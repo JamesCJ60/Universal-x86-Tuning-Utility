@@ -88,7 +88,7 @@
   "Application behaviour": "Uygulama davranışı",
   "Language": "Dil Dili",
   "Start on system boot": "Sisteme başlayın",
-  "Start minimised": "Start minimized",
+  "Start in the system tray": "Sistem tepsisinde başlat",
   "Minimise instead of closing": "Minimise yerine kapanış",
   "Reapply settings on start": "Başlangıç ayarları",
   "Automatically reapply every": "Otomatik olarak her şeyi yeniden uygulayın",

@@ -88,7 +88,7 @@
   "Application behaviour": "السلوك التطبيقي",
   "Language": "اللغة",
   "Start on system boot": "ابدأ في نظام الأحذية",
-  "Start minimised": "ابدأي بالتقليل",
+  "Start in the system tray": "بدء التشغيل في علبة النظام",
   "Minimise instead of closing": "الحد الأدنى بدلا من الإغلاق",
   "Reapply settings on start": "إعادة تقديم الطلبات في البداية",
   "Automatically reapply every": "إعادة التطبيق الآلي لكل",

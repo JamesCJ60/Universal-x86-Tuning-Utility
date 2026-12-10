@@ -21,8 +21,10 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Forms;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using Universal_x86_Tuning_Utility.Properties;
 using Universal_x86_Tuning_Utility.Scripts;
@@ -51,6 +53,7 @@ namespace Universal_x86_Tuning_Utility.Views.Windows
         public static NavigationView _mainWindowNav;
         private static INavigationService _navigationService;
         private bool _isTrayPresetApplying;
+        private TrayIcon? _tray;
         public static bool IsPageSelected(Type pageType) =>
             _mainWindowNav?.SelectedItem is INavigationViewItem item && item.TargetPageType == pageType;
 
@@ -69,6 +72,11 @@ namespace Universal_x86_Tuning_Utility.Views.Windows
             SetupNavigationService(pageProvider);
 
             SetupUI();
+            if (Settings.Default.StartMini)
+            {
+                ShowActivated = false;
+                Opacity = 0;
+            }
             LastAppliedSettingsService.Changed += OnLastAppliedSettingsChanged;
             Loaded += async (_, _) => { try { await _runtime.StartAsync(); } catch (Exception error) { DiagnosticLogger.LogError(error, "Failed to start application runtime"); } };
         }
@@ -109,39 +117,71 @@ namespace Universal_x86_Tuning_Utility.Views.Windows
         protected override void OnClosed(EventArgs e)
         {
             LastAppliedSettingsService.Changed -= OnLastAppliedSettingsChanged;
+            _tray?.Dispose();
             base.OnClosed(e);
             Application.Current.Shutdown();
         }
 
-        private void UiWindow_StateChanged(object sender, EventArgs e)
+        protected override void OnSourceInitialized(EventArgs e)
         {
-            if (this.WindowState == WindowState.Minimized)
-            {
-                isMini = true;
-                this.WindowStyle = WindowStyle.ToolWindow;
-                this.ShowInTaskbar = niTray?.IsRegistered != true;
-            }
-            else
-            {
-                isMini = false;
-                this.WindowStyle = WindowStyle.SingleBorderWindow;
-                this.ShowInTaskbar = true;
-            }
-
+            base.OnSourceInitialized(e);
+            var source = HwndSource.FromHwnd(new WindowInteropHelper(this).Handle);
+            _tray = new TrayIcon(source, ToggleTrayWindow, OpenTrayMenu);
+            _tray.RegistrationChanged += UpdateTrayVisibility;
         }
 
-        private void NotifyIcon_LeftClick(Wpf.Ui.Tray.Controls.NotifyIcon sender, RoutedEventArgs e)
+        private void UiWindow_StateChanged(object sender, EventArgs e)
         {
-            if (this.WindowState != WindowState.Minimized)
+            isMini = WindowState == WindowState.Minimized;
+            UpdateTrayVisibility();
+        }
+
+        private void UpdateTrayVisibility()
+        {
+            if (WindowState != WindowState.Minimized || _closing) return;
+            if (_tray?.IsRegistered == true)
+                Hide();
+            else if (!IsVisible)
+                Show();
+        }
+
+        private void ToggleTrayWindow()
+        {
+            if (IsVisible && WindowState != WindowState.Minimized)
             {
-                this.WindowState = WindowState.Minimized;
-            }
-            else
-            {
-                this.WindowState = WindowState.Normal;
-                this.Activate();
+                WindowState = WindowState.Minimized;
+                return;
             }
 
+            Show();
+            WindowState = WindowState.Normal;
+            Activate();
+        }
+
+        private void OpenTrayMenu()
+        {
+            TrayMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
+            TrayMenu.IsOpen = true;
+            if (PresentationSource.FromVisual(TrayMenu) is HwndSource popup)
+                Scripts.UXTU_Super_Resolution.NativeMethods.SetForegroundWindow(popup.Handle);
+        }
+
+        private void TraySubmenu_Loaded(object sender, RoutedEventArgs e)
+        {
+            var item = (System.Windows.Controls.MenuItem)sender;
+            item.ApplyTemplate();
+            if (item.Template?.FindName("Popup", item) is not Popup popup) return;
+
+            var margin = (item.Template.FindName("SubmenuBorder", item) as FrameworkElement)?.Margin ?? default;
+            popup.PlacementTarget = item;
+            popup.HorizontalOffset = 0;
+            popup.VerticalOffset = 0;
+            popup.CustomPopupPlacementCallback = (size, target, _) => new[]
+            {
+                new CustomPopupPlacement(new Point(margin.Right - size.Width, -margin.Top), PopupPrimaryAxis.Vertical),
+                new CustomPopupPlacement(new Point(target.Width - margin.Left, -margin.Top), PopupPrimaryAxis.Vertical)
+            };
+            popup.Placement = PlacementMode.Custom;
         }
 
         private async void TrayPremadePresets_SubmenuOpened(object sender, RoutedEventArgs e)
@@ -352,8 +392,9 @@ namespace Universal_x86_Tuning_Utility.Views.Windows
             finally { _shutdownComplete = true; Application.Current.Shutdown(); }
         }
 
-        private async void mainWindow_Loaded(object sender, RoutedEventArgs e)
+        private void mainWindow_Loaded(object sender, RoutedEventArgs e)
         {
+            Loaded -= mainWindow_Loaded;
             Dispatcher.BeginInvoke(
                 DispatcherPriority.ApplicationIdle,
                 new Action(() => Controller.SetUpMagWindow(this)));
@@ -376,15 +417,8 @@ namespace Universal_x86_Tuning_Utility.Views.Windows
             }
 
             _ = Task.Run(PremadePresets.SetPremadePresets);
-            for (int attempt = 0; attempt < 12 && !niTray.IsRegistered; attempt++)
-            {
-                await Task.Delay(TimeSpan.FromSeconds(5));
-                if (!IsLoaded || _closing) return;
-                if (!niTray.IsRegistered)
-                    niTray.Register();
-            }
-            if (WindowState == WindowState.Minimized)
-                ShowInTaskbar = !niTray.IsRegistered;
+            Opacity = 1;
+            ShowActivated = true;
         }
     }
 }

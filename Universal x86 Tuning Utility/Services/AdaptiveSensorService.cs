@@ -41,7 +41,9 @@ public sealed class AdaptiveSensorService : IAdaptiveSensorService
 
     public Task<AdaptiveReadings> ReadAsync() => Task.Run(() =>
     {
-        var temperature = (int)GetSensor.GetCPUInfo(SensorType.Temperature, Family.TYPE == Family.ProcessorType.Intel ? "Package" : "Core");
+        var temperature = (int)GetSensor.GetCPUInfo(SensorType.Temperature, Family.TYPE == Family.ProcessorType.Intel ? "Package" : "Tctl");
+        if (temperature <= 0)
+            temperature = (int)GetSensor.GetCPUInfo(SensorType.Temperature, "Core");
         var load = (int)GetSensor.GetCPUInfo(SensorType.Load, "Total");
         var clock = Enumerable.Range(1, _coreCount).Sum(core => (int)GetSensor.GetCPUInfo(SensorType.Clock, $"Core #{core}")) / _coreCount;
         var hasRadeon = _graphics.CountRadeonGpus() > 0;

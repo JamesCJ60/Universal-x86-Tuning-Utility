@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel.Design;
 using System.Linq;
@@ -26,26 +26,26 @@ namespace Universal_x86_Tuning_Utility.Scripts.Adaptive
 
         public static string cpuCommand = "";
         public static string coCommand = "";
-        public static async void UpdatePowerLimit(int temperature, int cpuLoad, int MaxPowerLimit, int MinPowerLimit, int MaxTemperature)
-        {
-            try { 
-            if (temperature >= MaxTemperature - 2)
-            {
-                // Reduce power limit if temperature is too high
-                _newPowerLimit = Math.Max(MinPowerLimit, _newPowerLimit - PowerLimitIncrement);
-            }
-            else if (cpuLoad > 10 && temperature <= (MaxTemperature - 5))
-            {
-                // Increase power limit if temperature allows and CPU load is high
-                _newPowerLimit = Math.Min(MaxPowerLimit, _newPowerLimit + PowerLimitIncrement);
-            }
+        private static int _lastTemperatureLimit;
 
-            if (_newPowerLimit < MinPowerLimit) _newPowerLimit = MinPowerLimit;
-            if (_newPowerLimit > MaxPowerLimit) _newPowerLimit = MaxPowerLimit;
+        public static void UpdatePowerLimit(int temperature, int cpuLoad, int MaxPowerLimit, int MinPowerLimit, int MaxTemperature)
+        {
+            try
+            {
+                _newPowerLimit = Math.Clamp(_newPowerLimit, MinPowerLimit, MaxPowerLimit);
+                if (temperature <= 0 || temperature >= MaxTemperature - 2)
+                {
+                    _newPowerLimit = Math.Max(MinPowerLimit, _newPowerLimit - PowerLimitIncrement);
+                }
+                else if (cpuLoad > 10 && temperature <= (MaxTemperature - 5))
+                {
+                    _newPowerLimit = Math.Min(MaxPowerLimit, _newPowerLimit + PowerLimitIncrement);
+                }
 
                 // Apply new power limit if power limit has changed
-                if (_newPowerLimit <= _lastPowerLimit - 1 || _newPowerLimit >= _lastPowerLimit + 1)
+                if (_newPowerLimit != _lastPowerLimit || MaxTemperature != _lastTemperatureLimit)
                 {
+                    _lastTemperatureLimit = MaxTemperature;
                     int _TDP = _newPowerLimit;
 
                     // Detect if AMD CPU or APU
@@ -78,7 +78,7 @@ namespace Universal_x86_Tuning_Utility.Scripts.Adaptive
                         _TDP = _newPowerLimit;
                         // Apply new power and temp limit
 
-                        cpuCommand = $"--intel-pl={_newPowerLimit}";
+                        cpuCommand = $"--intel-pl={_newPowerLimit} ";
                         _lastPowerLimit = _newPowerLimit;
                     }
                 } 

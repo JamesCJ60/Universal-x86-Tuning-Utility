@@ -17,11 +17,11 @@
     <UseWindowsForms>True</UseWindowsForms>
     <SignAssembly>False</SignAssembly>
     <Copyright>© UXTU Team 2020 - 2026</Copyright>
-    <AssemblyVersion>26.3.2</AssemblyVersion>
-    <FileVersion>26.3.2</FileVersion>
+    <AssemblyVersion>26.4.0</AssemblyVersion>
+    <FileVersion>26.4.0</FileVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <SupportedOSPlatformVersion>10.0.22621.0</SupportedOSPlatformVersion>
-    <Version>26.3.2</Version>
+    <Version>26.4.0</Version>
     <AutoOcPath Condition="'$(AutoOcPath)' == ''">..\..\AutoOC\AutoOC\bin\Release\net10.0-windows\AutoOC.dll</AutoOcPath>
   </PropertyGroup>
 
@@ -56,7 +56,6 @@
     <PackageReference Include="System.Management" Version="10.0.9" />
     <PackageReference Include="TaskScheduler" Version="2.12.2" />
     <PackageReference Include="WPF-UI" Version="4.3.0" />
-    <PackageReference Include="WPF-UI.Tray" Version="4.3.0" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.9" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.2.2" />
   </ItemGroup>
@@ -489,27 +488,15 @@
     </None>
   </ItemGroup>
 
-  <Target Name="BuildUxtuConsoleHost" DependsOnTargets="_GetAppHostPaths;ResolveReferences"
-          Condition="'$(AppHostSourcePath)' != ''"
-          Inputs="$(AppHostSourcePath);$(MSBuildProjectFullPath);$(ApplicationIcon);cli.manifest"
-          Outputs="$(IntermediateOutputPath)$(CliExecutableName)">
-    <WriteLinesToFile File="$(IntermediateOutputPath)CliHostResources.cs"
-                      Lines="internal static class CliHostResources { }" Overwrite="true" WriteOnlyWhenDifferent="true" />
-    <Csc Sources="$(IntermediateOutputPath)CliHostResources.cs" References="@(ReferencePath)"
-         OutputAssembly="$(IntermediateOutputPath)CliHostResources.dll" TargetType="library"
-         NoConfig="true" NoStandardLib="true" Win32Icon="$(ApplicationIcon)" Win32Manifest="cli.manifest" />
-    <CreateAppHost AppHostSourcePath="$(AppHostSourcePath)"
-                   AppHostDestinationPath="$(IntermediateOutputPath)$(CliExecutableName)"
-                   AppBinaryName="$(AssemblyName)$(TargetExt)"
-                   IntermediateAssembly="$(IntermediateOutputPath)CliHostResources.dll"
-                   WindowsGraphicalUserInterface="false" />
+  <Target Name="BuildUxtuConsoleHost" DependsOnTargets="_GetAppHostPaths;ResolveReferences" Condition="'$(AppHostSourcePath)' != ''" Inputs="$(AppHostSourcePath);$(MSBuildProjectFullPath);$(ApplicationIcon);cli.manifest" Outputs="$(IntermediateOutputPath)$(CliExecutableName)">
+    <WriteLinesToFile File="$(IntermediateOutputPath)CliHostResources.cs" Lines="internal static class CliHostResources { }" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <Csc Sources="$(IntermediateOutputPath)CliHostResources.cs" References="@(ReferencePath)" OutputAssembly="$(IntermediateOutputPath)CliHostResources.dll" TargetType="library" NoConfig="true" NoStandardLib="true" Win32Icon="$(ApplicationIcon)" Win32Manifest="cli.manifest" />
+    <CreateAppHost AppHostSourcePath="$(AppHostSourcePath)" AppHostDestinationPath="$(IntermediateOutputPath)$(CliExecutableName)" AppBinaryName="$(AssemblyName)$(TargetExt)" IntermediateAssembly="$(IntermediateOutputPath)CliHostResources.dll" WindowsGraphicalUserInterface="false" />
   </Target>
 
-  <Target Name="IncludeUxtuConsoleHost" AfterTargets="_ComputeNETCoreBuildOutputFiles"
-          DependsOnTargets="BuildUxtuConsoleHost" Condition="'$(AppHostSourcePath)' != ''">
+  <Target Name="IncludeUxtuConsoleHost" AfterTargets="_ComputeNETCoreBuildOutputFiles" DependsOnTargets="BuildUxtuConsoleHost" Condition="'$(AppHostSourcePath)' != ''">
     <ItemGroup>
-      <None Include="$(IntermediateOutputPath)$(CliExecutableName)" Link="$(CliExecutableName)"
-            CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+      <None Include="$(IntermediateOutputPath)$(CliExecutableName)" Link="$(CliExecutableName)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
       <FileWrites Include="$(IntermediateOutputPath)$(CliExecutableName);$(IntermediateOutputPath)CliHostResources.cs;$(IntermediateOutputPath)CliHostResources.dll" />
     </ItemGroup>
   </Target>

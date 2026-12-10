@@ -88,7 +88,7 @@
   "Application behaviour": "Zachowanie się podczas stosowania",
   "Language": "Język",
   "Start on system boot": "Uruchom na starcie systemu",
-  "Start minimised": "Początek minimalizowany",
+  "Start in the system tray": "Uruchom w obszarze powiadomień",
   "Minimise instead of closing": "Minimalizacja zamiast zamykania",
   "Reapply settings on start": "Ponowne ustawienia przy starcie",
   "Automatically reapply every": "Automatycznie ponownie stosować co",

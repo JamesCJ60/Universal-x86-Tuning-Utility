@@ -77,7 +77,7 @@
                         <CheckBox x:Name="cbStartMini"
                                   Margin="0,4,0,0"
                                  
-                                  Content="Start minimised"  IsChecked="{Binding StartMinimized, Mode=TwoWay}"/>
+                                  Content="Start in the system tray"  IsChecked="{Binding StartMinimized, Mode=TwoWay}"/>
 
                         <CheckBox x:Name="cbMinimizeClose"
                                   Margin="0,4,0,0"

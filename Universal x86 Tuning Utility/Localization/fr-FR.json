@@ -88,7 +88,7 @@
   "Application behaviour": "Comportement d'application",
   "Language": "Langue",
   "Start on system boot": "Démarrer avec le système",
-  "Start minimised": "Démarrer en mode réduit",
+  "Start in the system tray": "Démarrer dans la zone de notification",
   "Minimise instead of closing": "Minimiser au lieu de fermer",
   "Reapply settings on start": "Réappliquer les paramètres au démarrage",
   "Automatically reapply every": "Réappliquer automatiquement chaque",

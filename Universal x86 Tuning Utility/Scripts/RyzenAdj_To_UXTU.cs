@@ -39,8 +39,15 @@ namespace Universal_x86_Tuning_Utility.Scripts
         public static Task TranslateAsync(string ryzenAdjString, bool isAutoReapply = false, bool isAutoOC = false, string? appliedName = null, bool localizeAppliedName = false) =>
             RunSeriallyAsync(() =>
             {
-                if (!isAutoReapply || string.Equals(ryzenAdjString.Trim(), Settings.Default.CommandString?.Trim(), StringComparison.Ordinal))
-                    TranslateCore(ryzenAdjString, isAutoReapply, isAutoOC, appliedName, localizeAppliedName);
+                TranslateCore(ryzenAdjString, isAutoReapply, isAutoOC, appliedName, localizeAppliedName);
+                return true;
+            });
+
+        internal static Task ReapplySavedPresetAsync(string commands) =>
+            RunSeriallyAsync(() =>
+            {
+                if (!Settings.Default.isAdaptiveModeRunning && string.Equals(commands.Trim(), Settings.Default.CommandString?.Trim(), StringComparison.Ordinal))
+                    TranslateCore(commands, true, false, null, false);
                 return true;
             });
 
