@@ -98,6 +98,9 @@
                 <DataTemplate x:Key="NavigationLabelTemplate">
                     <TextBlock Text="{Binding}"
                        FontSize="11"
+                       MaxWidth="54"
+                       TextTrimming="CharacterEllipsis"
+                       ToolTip="{Binding}"
                        HorizontalAlignment="Center"
                        VerticalAlignment="Center">
 

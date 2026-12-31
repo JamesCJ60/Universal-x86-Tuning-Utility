@@ -3,7 +3,7 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <StartupObject>Universal_x86_Tuning_Utility.Program</StartupObject>
-    <TargetFramework>net10.0-windows10.0.22621.0</TargetFramework>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
     <Nullable>enable</Nullable>
     <LangVersion>10.0</LangVersion>
     <UseWPF>true</UseWPF>
@@ -11,18 +11,28 @@
     <ApplicationIcon>favicon.ico</ApplicationIcon>
     <CliExecutableName>Universal X86 Tuning Utility CLI.exe</CliExecutableName>
     <Platforms>AnyCPU;x64</Platforms>
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
     <PackageIcon>favicon.ico</PackageIcon>
     <Title>$(AssemblyName)</Title>
     <Authors>JamesCJ60</Authors>
     <UseWindowsForms>True</UseWindowsForms>
     <SignAssembly>False</SignAssembly>
     <Copyright>© UXTU Team 2020 - 2026</Copyright>
-    <AssemblyVersion>26.4.0</AssemblyVersion>
-    <FileVersion>26.4.0</FileVersion>
+    <VersionPrefix>27.1.0</VersionPrefix>
+    <VersionSuffix></VersionSuffix>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <SupportedOSPlatformVersion>10.0.22621.0</SupportedOSPlatformVersion>
-    <Version>26.4.0</Version>
     <AutoOcPath Condition="'$(AutoOcPath)' == ''">..\..\AutoOC\AutoOC\bin\Release\net10.0-windows\AutoOC.dll</AutoOcPath>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <PublishTrimmed>false</PublishTrimmed>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|AnyCPU'">
@@ -34,11 +44,14 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="Localization\*.json" />
+    <LanguageCatalogue Include="Localization\*.json" />
+    <EmbeddedResource Include="@(LanguageCatalogue)" />
     <PackageReference Include="Accord.Math" Version="3.8.0" />
     <PackageReference Include="craftersmine.SteamGridDB.Net" Version="1.1.7" />
     <PackageReference Include="FuzzyStrings.NetStandard" Version="1.0.1" />
-    <PackageReference Include="GameLib.NET" Version="1.4.1" />
+    <PackageReference Include="GameLib.NET" Version="1.4.1" GeneratePathProperty="true" />
+    <Content Include="$(PkgGameLib_NET)\Resources\BattleNetGames.json" Link="Resources\BattleNetGames.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
     <PackageReference Include="hidlibrary" Version="3.3.40" />
     <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
     <PackageReference Include="Microsoft.Toolkit.Uwp.Notifications" Version="7.1.3" />
@@ -67,7 +80,6 @@
     <None Remove="AMDReset.bin" />
     <None Remove="Assets\applicationIcon-1024.png" />
     <None Remove="Assets\applicationIcon-256.png" />
-    <None Remove="Assets\BuiltInScaleModels.json" />
     <None Remove="Assets\config-DT-AM4.png" />
     <None Remove="Assets\config-DT-AM5.png" />
     <None Remove="Assets\config-FL1.png" />
@@ -129,12 +141,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Resource Include="Assets\BuiltInScaleModels.json">
-      <CopyToOutputDirectory>Never</CopyToOutputDirectory>
-    </Resource>
-    <Resource Include="Assets\icon.png">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </Resource>
+    <Resource Include="Assets\icon.png" />
+    <Content Include="Assets\icon.png" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <Resource Include="Assets\applicationIcon-1024.png" />
     <Resource Include="Assets\applicationIcon-256.png" />
     <Resource Include="Assets\config-DT-AM4.png" />
@@ -193,259 +201,7 @@
     <None Update="Assets\Intel\PawnIO\IntelMSR.bin">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
-    <None Update="Assets\Stress-Test\AVX2 Stress Test.deps.json">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="Assets\Stress-Test\AVX2 Stress Test.dll">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="Assets\Stress-Test\AVX2 Stress Test.exe">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="Assets\Stress-Test\AVX2 Stress Test.pdb">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="Assets\Stress-Test\AVX2 Stress Test.runtimeconfig.json">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\ACNet.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\AdaptiveSharpen.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\Anime4K_3D_AA_Upscale_US.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\Anime4K_3D_Upscale_US.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\Anime4K_Denoise_Bilateral_Mean.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\Anime4K_Denoise_Bilateral_Median.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\Anime4K_Denoise_Bilateral_Mode.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\Anime4K_Restore_L.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\Anime4K_Restore_M.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\Anime4K_Restore_Soft_L.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\Anime4K_Restore_Soft_M.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\Anime4K_Restore_VL.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\Anime4K_Thin_HQ.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\Anime4K_Upscale_Denoise_L.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\Anime4K_Upscale_Denoise_S.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\Anime4K_Upscale_Denoise_UL.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\Anime4K_Upscale_Denoise_VL.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\Anime4K_Upscale_GAN_x2_S.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\Anime4K_Upscale_L.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\Anime4K_Upscale_S.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\Anime4K_Upscale_UL.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\Anime4K_Upscale_VL.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\Bicubic.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\Bilinear.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\CAS.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\CAS_Scaling.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\CatmullRom.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\CRT_Easymode.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\CRT_Geom.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\CRT_Hyllian.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\CRT_Lottes.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\FineSharp.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\FSRCNNX.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\FSRCNNX_LineArt.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\FSR_EASU.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\FSR_RCAS.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\FXAA.hlsli">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\FXAA_High.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\FXAA_Medium.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\FXAA_Ultra.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\GTU_v050.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\ImageAdjustment.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\Jinc.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\Lanczos.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\LCAS.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\LumaSharpen.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\MMPX.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\Nearest.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\NIS.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\NIS_Coef_Scale.dds">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\NIS_Coef_USM.dds">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\NNEDI3_nns16_win8x4.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\NNEDI3_nns64_win8x6.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\NVSharpen.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\Pixellate.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\RAVU_Lite_R3.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\RAVU_Lite_R3_Weights.dds">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\RAVU_Zoom_R3.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\RAVU_Zoom_R3_Weights.dds">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\SharpBilinear.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\SMAA.hlsli">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\SMAA_AreaTex.dds">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\SMAA_High.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\SMAA_Low.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\SMAA_Medium.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\SMAA_SearchTex.dds">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\SMAA_Ultra.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\SSimDownscaler.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\xBRZ_2x.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\xBRZ_3x.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\xBRZ_4x.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\xBRZ_5x.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\xBRZ_6x.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="effects\xBRZ_Freescale.hlsl">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
     <None Update="kernel32.dll">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="Magpie.dll">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="Magpie.pdb">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="MagpieRT.dll">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="MagpieRT.exp">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="MagpieRT.lib">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
     <None Update="PerformanceMetrics.dll">
@@ -486,18 +242,112 @@
     <None Update="WinRing0_Mem.sys">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <None Update="ADLX_*.dll;kernel32.dll;ucrtbased.dll;vcruntime140*d.dll;Assets\Intel\PawnIO\*;Assets\AMD\PawnIO\*;Assets\GameImages\default.png" ExcludeFromSingleFile="true" />
+    <Content Update="Assets\AMD\PawnIO\*.bin;Fan Configs\*.json" ExcludeFromSingleFile="true" />
   </ItemGroup>
 
-  <Target Name="BuildUxtuConsoleHost" DependsOnTargets="_GetAppHostPaths;ResolveReferences" Condition="'$(AppHostSourcePath)' != ''" Inputs="$(AppHostSourcePath);$(MSBuildProjectFullPath);$(ApplicationIcon);cli.manifest" Outputs="$(IntermediateOutputPath)$(CliExecutableName)">
-    <WriteLinesToFile File="$(IntermediateOutputPath)CliHostResources.cs" Lines="internal static class CliHostResources { }" Overwrite="true" WriteOnlyWhenDifferent="true" />
-    <Csc Sources="$(IntermediateOutputPath)CliHostResources.cs" References="@(ReferencePath)" OutputAssembly="$(IntermediateOutputPath)CliHostResources.dll" TargetType="library" NoConfig="true" NoStandardLib="true" Win32Icon="$(ApplicationIcon)" Win32Manifest="cli.manifest" />
+  <PropertyGroup>
+    <GameBarProject>$(MSBuildProjectDirectory)\..\UXTU Gamebar</GameBarProject>
+    <GameBarOutput>$(GameBarProject)\bin\x64\$(Configuration)</GameBarOutput>
+    <GameBarPackage>$(GameBarOutput)\UXTU Gamebar</GameBarPackage>
+    <GameBarSigner Condition="'$(GameBarCertificateThumbprint)' == ''">auto</GameBarSigner>
+    <GameBarSigner Condition="'$(GameBarCertificateThumbprint)' != ''">$(GameBarCertificateThumbprint)</GameBarSigner>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(BuildGameBar)' != 'false'">
+    <GameBarInput Include="$(GameBarProject)\Widget.cpp;$(GameBarProject)\Panel.h;$(GameBarProject)\Bridge.cpp;$(GameBarProject)\Build.ps1;$(GameBarProject)\Sign.ps1;$(GameBarProject)\AppxManifest.xml;Assets\applicationIcon-256.png" />
+    <UpToDateCheckInput Include="@(GameBarInput);$(GameBarPackage).msix;$(GameBarPackage).cer;$(GameBarProject)\Dependencies.ps1" />
+  </ItemGroup>
+  <Target Name="CheckGameBarSigner">
+    <ReadLinesFromFile File="$(GameBarPackage).signer" Condition="Exists('$(GameBarPackage).signer')">
+      <Output TaskParameter="Lines" PropertyName="PreviousGameBarSigner" />
+    </ReadLinesFromFile>
+    <Delete Files="$(GameBarPackage).signer" Condition="'$(PreviousGameBarSigner)' != '$(GameBarSigner)'" />
+  </Target>
+  <Target Name="BuildGameBarWidget" DependsOnTargets="CheckGameBarSigner"
+          Inputs="$(MSBuildProjectFullPath);@(LanguageCatalogue);@(GameBarInput)"
+          Outputs="$(GameBarPackage).msix;$(GameBarPackage).cer;$(GameBarPackage).signer">
+    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File &quot;$(GameBarProject)\Build.ps1&quot; -Configuration $(Configuration) -CertificateThumbprint &quot;$(GameBarCertificateThumbprint)&quot;" />
+  </Target>
+  <Target Name="BuildGameBarDependencies" Inputs="$(GameBarProject)\Dependencies.ps1"
+          Outputs="$(GameBarOutput)\Microsoft.VCLibs.x64.14.00.appx;$(GameBarOutput)\Microsoft.UI.Xaml.2.8.appx">
+    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File &quot;$(GameBarProject)\Dependencies.ps1&quot; -OutputDirectory &quot;$(GameBarOutput)&quot;" />
+  </Target>
+  <Target Name="IncludeGameBarWidget" BeforeTargets="AssignTargetPaths" DependsOnTargets="BuildGameBarWidget;BuildGameBarDependencies"
+          Condition="'$(DesignTimeBuild)' != 'true' and '$(BuildGameBar)' != 'false' and '$(IsWpfTemporaryProject)' != 'true'">
+    <ItemGroup>
+      <EmbeddedResource Include="$(GameBarPackage).msix" LogicalName="UXTU.Gamebar.msix" />
+      <EmbeddedResource Include="$(GameBarPackage).cer" LogicalName="UXTU.Gamebar.cer" Condition="'$(GameBarSigner)' == 'auto'" />
+      <EmbeddedResource Include="$(GameBarOutput)\Microsoft.VCLibs.x64.14.00.appx" LogicalName="UXTU.VCLibs.appx" />
+      <EmbeddedResource Include="$(GameBarOutput)\Microsoft.UI.Xaml.2.8.appx" LogicalName="UXTU.WinUI.appx" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="BuildUxtuConsoleHost" DependsOnTargets="_GetAppHostPaths;ResolveReferences;GenerateAssemblyInfo" Condition="'$(AppHostSourcePath)' != ''" Inputs="$(AppHostSourcePath);$(MSBuildProjectFullPath);$(GeneratedAssemblyInfoFile);$(ApplicationIcon);cli.manifest" Outputs="$(IntermediateOutputPath)$(CliExecutableName)">
+    <Csc Sources="$(GeneratedAssemblyInfoFile)" References="@(ReferencePath->WithMetadataValue('Filename', 'System.Runtime'))"
+         OutputAssembly="$(IntermediateOutputPath)CliHostResources.dll" TargetType="library" NoConfig="true" NoStandardLib="true"
+         Win32Icon="$(ApplicationIcon)" Win32Manifest="cli.manifest" />
     <CreateAppHost AppHostSourcePath="$(AppHostSourcePath)" AppHostDestinationPath="$(IntermediateOutputPath)$(CliExecutableName)" AppBinaryName="$(AssemblyName)$(TargetExt)" IntermediateAssembly="$(IntermediateOutputPath)CliHostResources.dll" WindowsGraphicalUserInterface="false" />
   </Target>
 
-  <Target Name="IncludeUxtuConsoleHost" AfterTargets="_ComputeNETCoreBuildOutputFiles" DependsOnTargets="BuildUxtuConsoleHost" Condition="'$(AppHostSourcePath)' != ''">
+  <Target Name="IncludeUxtuConsoleHost" AfterTargets="_ComputeNETCoreBuildOutputFiles" DependsOnTargets="BuildUxtuConsoleHost" Condition="'$(AppHostSourcePath)' != '' and '$(DesignTimeBuild)' != 'true'">
     <ItemGroup>
-      <None Include="$(IntermediateOutputPath)$(CliExecutableName)" Link="$(CliExecutableName)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-      <FileWrites Include="$(IntermediateOutputPath)$(CliExecutableName);$(IntermediateOutputPath)CliHostResources.cs;$(IntermediateOutputPath)CliHostResources.dll" />
+      <None Include="$(IntermediateOutputPath)$(CliExecutableName)" Link="$(CliExecutableName)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest">
+        <CopyToPublishDirectory Condition="'$(PublishSingleFile)' == 'true'">Never</CopyToPublishDirectory>
+      </None>
+      <FileWrites Include="$(IntermediateOutputPath)$(CliExecutableName);$(IntermediateOutputPath)CliHostResources.dll" />
     </ItemGroup>
   </Target>
+
+  <Target Name="PrepareUxtuBundle" BeforeTargets="_ComputeFilesToBundle" Condition="'$(PublishSingleFile)' == 'true'">
+    <ItemGroup>
+      <ResolvedFileToPublish Include="$(IntermediateOutputPath)Console\$(CliExecutableName)" RelativePath="$(CliExecutableName)"
+                             ExcludeFromSingleFile="true" CopyToPublishDirectory="PreserveNewest" />
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(ResolvedFileToPublish.Extension)' == '.pdb'" />
+      <ResolvedFileToPublish Update="@(ResolvedFileToPublish)" ExcludeFromSingleFile="true"
+                             Condition="'%(ResolvedFileToPublish.Filename)' == 'KernelTraceControl' or '%(ResolvedFileToPublish.Filename)' == 'msdia140'" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="BundleUxtuConsole" DependsOnTargets="BuildUxtuConsoleHost;PrepareForBundle"
+          Condition="'$(PublishSingleFile)' == 'true'"
+          Inputs="@(FilesToBundle);$(IntermediateOutputPath)CliHostResources.dll;$(MSBuildProjectFullPath);$(SingleFileHostSourcePath)"
+          Outputs="$(IntermediateOutputPath)Console\$(CliExecutableName)">
+    <PropertyGroup>
+      <ConsoleBundleDir>$(IntermediateOutputPath)Console\</ConsoleBundleDir>
+    </PropertyGroup>
+    <MakeDir Directories="$(ConsoleBundleDir)" />
+    <CreateAppHost AppHostSourcePath="$(SingleFileHostSourcePath)" AppHostDestinationPath="$(ConsoleBundleDir)host.exe"
+                   AppBinaryName="$(AssemblyName)$(TargetExt)" IntermediateAssembly="$(IntermediateOutputPath)CliHostResources.dll"
+                   WindowsGraphicalUserInterface="false" />
+    <ItemGroup>
+      <ConsoleBundleFiles Include="@(FilesToBundle)" Condition="'%(FilesToBundle.RelativePath)' != '$(PublishedSingleFileName)'" />
+      <ConsoleBundleFiles Include="$(ConsoleBundleDir)host.exe" RelativePath="$(PublishedSingleFileName)" />
+    </ItemGroup>
+    <GenerateBundle FilesToBundle="@(ConsoleBundleFiles)" AppHostName="$(PublishedSingleFileName)"
+                    IncludeSymbols="false" IncludeAllContent="false" IncludeNativeLibraries="$(IncludeNativeLibrariesForSelfExtract)"
+                    EnableCompressionInSingleFile="false" TargetFrameworkVersion="$(_TargetFrameworkVersionWithoutV)"
+                    RuntimeIdentifier="$(RuntimeIdentifier)" OutputDir="$(ConsoleBundleDir)" ShowDiagnosticOutput="false" />
+    <Move SourceFiles="$(ConsoleBundleDir)$(PublishedSingleFileName)" DestinationFiles="$(ConsoleBundleDir)$(CliExecutableName)" />
+  </Target>
+
+  <Target Name="PrepareInstallerPublish">
+    <Error Condition="'$(Configuration)|$(Platform)' != 'Release|x64' or '$(RuntimeIdentifier)' != 'win-x64' or '$(SelfContained)' != 'true' or '$(PublishSingleFile)' != 'true'"
+           Text="The installer requires a self-contained, single-file Release build for Windows x64." />
+    <Delete Files="$(PublishDir)$(AssemblyName).exe;$(PublishDir)$(CliExecutableName);$(IntermediateOutputPath)Console\$(CliExecutableName)" />
+  </Target>
+
+  <Target Name="PublishInstaller" DependsOnTargets="PrepareInstallerPublish;Rebuild;Publish">
+    <Error Condition="!Exists('$(PublishDir)$(AssemblyName).exe') or !Exists('$(PublishDir)$(CliExecutableName)')"
+           Text="The installer requires both the UXTU application and the command-line utility." />
+  </Target>
+
+  <Target Name="PublishUxtuConsole" AfterTargets="GenerateSingleFileBundle" DependsOnTargets="BundleUxtuConsole"
+          Condition="'$(PublishSingleFile)' == 'true'">
+    <ItemGroup>
+      <FileWrites Include="$(IntermediateOutputPath)Console\host.exe;$(IntermediateOutputPath)Console\$(CliExecutableName)" />
+    </ItemGroup>
+  </Target>
+  <ItemGroup>
+    <ProjectReference Include="..\UXTU Super Resolution\UXTU Super Resolution.csproj" />
+  </ItemGroup>
 </Project>

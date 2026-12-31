@@ -18,6 +18,7 @@ public partial class PremadePresetsViewModel : PageViewModel
     private readonly IPresetApplicationService _application;
     private readonly IUserInteractionService _interaction;
     private static readonly string[] Names = { "Eco", "Balanced", "Performance", "Extreme" };
+    internal static System.Collections.Generic.IReadOnlyList<string> PresetNames => Names;
     private static readonly string[] Descriptions =
     {
         "This preset is designed to prioritize energy efficiency over performance. It sets power limits to conservative levels to reduce power consumption and heat generation, making it ideal for prolonged use in situations where maximizing battery life or minimizing energy usage is critical.",
@@ -86,6 +87,11 @@ public partial class PremadePresetsViewModel : PageViewModel
         SelectedIndex = index;
         PresetName = index >= 0 && index < Names.Length ? Names[index] + " Preset" : "";
         Description = index >= 0 && index < Names.Length ? Descriptions[index] : "";
+        if ((Family.IsPreZen || Family.TYPE == Family.ProcessorType.Unknown) && index >= 0 && index < Names.Length)
+        {
+            var (minimum, maximum) = PremadePresets.ProcessorStates[index];
+            Description = LocalizationService.Format("Windows processor state limits are set to {0}% minimum and {1}% maximum.", minimum, maximum);
+        }
         Commands = index >= 0 && index < Names.Length ? commands ?? _catalog.GetCommands($"PM - {PresetName}") : "";
     }
 
@@ -93,13 +99,22 @@ public partial class PremadePresetsViewModel : PageViewModel
     private Task ApplyAsync(string? index) => RunCommandAsync(async () =>
     {
         if (!int.TryParse(index, out var selected) || selected < 0 || selected >= Names.Length) return;
+        await ApplySelectedAsync(selected);
+    });
+
+    internal async Task<bool> ApplySelectedAsync(int selected, Func<Task<bool>>? stopAdaptive = null)
+    {
+        if (IsDisposed || selected < 0 || selected >= Names.Length) return false;
         var name = Names[selected];
         var commands = _catalog.GetCommands($"PM - {name} Preset");
+        if (string.IsNullOrWhiteSpace(commands)) return false;
+        if (stopAdaptive != null && !await stopAdaptive()) return false;
         await _application.ApplyAsync(commands, appliedName: name + " Preset", localizeAppliedName: true);
         RefreshSelection(selected, commands);
         Settings.Default.CommandString = commands;
         Settings.Default.premadePreset = selected;
         Settings.Default.Save();
         _interaction.Notify(name + " Preset Applied!", $"The {name.ToLowerInvariant()} premade power preset has been applied!");
-    });
+        return true;
+    }
 }

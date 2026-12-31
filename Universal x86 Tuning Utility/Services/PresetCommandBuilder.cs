@@ -8,13 +8,8 @@ using Universal_x86_Tuning_Utility.Scripts.AMD_Backend;
 
 namespace Universal_x86_Tuning_Utility.Services;
 
-public interface ICustomPresetCommandState
+public interface ICustomPresetCommandState : ISuperResolutionState
 {
-    bool IsUXTUSREnabled { get; }
-    bool IsVSyncEnabled { get; }
-    double Sharp { get; }
-    int ResScaleIndex { get; }
-    bool IsAutoCapEnabled { get; }
     int AsusPowerIndex { get; }
     Visibility AsusEcoVisibility { get; }
     bool IsASUSEcoEnabled { get; }
@@ -205,7 +200,7 @@ public sealed class PresetCommandBuilder : IPresetCommandBuilder
         {
             string commandValues = "";
 
-            commandValues = commandValues + $"--UXTUSR={state.IsUXTUSREnabled}-{state.IsVSyncEnabled}-{state.Sharp / 100}-{state.ResScaleIndex}-{state.IsAutoCapEnabled} ";
+            commandValues += state.SuperResolution.BuildCommand(state);
 
             if (hardware.IsAsus)
             {
@@ -214,7 +209,9 @@ public sealed class PresetCommandBuilder : IPresetCommandBuilder
                 if (state.AsusUltiVisibility == Visibility.Visible) commandValues = commandValues + $"--ASUS-MUX={state.IsASUSUltiEnabled} ";
             }
 
-            if (state.RefreshRateVisibility == Visibility.Visible && state.RefreshRateIndex > 0) commandValues = commandValues + $"--Refresh-Rate={hardware.RefreshRates[state.RefreshRateIndex - 1]} ";
+            int refreshRate = state.RefreshRateIndex;
+            if (state.RefreshRateVisibility == Visibility.Visible && refreshRate > 0 && refreshRate <= hardware.RefreshRates.Count)
+                commandValues += $"--Refresh-Rate={hardware.RefreshRates[refreshRate - 1]} ";
 
             if (state.PowerModeVisibility == Visibility.Visible && state.PowerModeIndex > 0) commandValues = commandValues + $"--Win-Power={state.PowerModeIndex - 1} ";
 
@@ -228,7 +225,11 @@ public sealed class PresetCommandBuilder : IPresetCommandBuilder
             if (windowsBoostMode >= 0 || windowsMinState >= 0 || windowsMaxState >= 0 || windowsMaxFrequency >= 0 || windowsEpp >= 0 || windowsCoreParking >= 0 || windowsMaxUnparkedCores >= 0)
                 commandValues = commandValues + $"--Win-CPU={windowsBoostMode},{windowsMaxState},{windowsMaxFrequency},{windowsEpp},{windowsMinState},{windowsCoreParking},{windowsMaxUnparkedCores} ";
 
-            if (hardware.ProcessorType == Family.ProcessorType.Amd_Apu)
+            bool zen = Family.IsZenFamily(hardware.Family);
+            if (Family.IsSmu8Family(hardware.Family) && hardware.ProcessorType == Family.ProcessorType.Amd_Apu)
+                commandValues += BuildSmu8Commands(state);
+
+            if (zen && hardware.ProcessorType == Family.ProcessorType.Amd_Apu)
             {
                 if (state.IsAPUTempEnabled == true) commandValues = commandValues + $"--tctl-temp={state.APUTemp} --cHTC-temp={state.APUTemp} ";
                 if (state.IsAPUSkinTempEnabled == true) commandValues = commandValues + $"--apu-skin-temp={state.APUSkinTemp} ";
@@ -333,7 +334,7 @@ public sealed class PresetCommandBuilder : IPresetCommandBuilder
 
             }
 
-            if (hardware.ProcessorType == Family.ProcessorType.Amd_Desktop_Cpu)
+            if (zen && hardware.ProcessorType == Family.ProcessorType.Amd_Desktop_Cpu)
             {
                 if (state.IsCPUTempEnabled == true) commandValues = commandValues + $"--tctl-temp={state.CPUTemp} ";
                 if (state.IsPPTEnabled == true) commandValues = commandValues + $"--ppt-limit={state.PPT * 1000} ";
@@ -381,7 +382,7 @@ public sealed class PresetCommandBuilder : IPresetCommandBuilder
 
             }
 
-            if (state.IsAmdOCEnabled && hardware.ProcessorType is Family.ProcessorType.Amd_Apu or Family.ProcessorType.Amd_Desktop_Cpu)
+            if (zen && state.IsAmdOCEnabled && hardware.ProcessorType is Family.ProcessorType.Amd_Apu or Family.ProcessorType.Amd_Desktop_Cpu)
                 commandValues += RyzenManualTuning.BuildCommands(hardware.Family, state.AmdCpuClk, state.AmdVID);
 
             if (hardware.ProcessorType == Family.ProcessorType.Intel)
@@ -428,29 +429,111 @@ public sealed class PresetCommandBuilder : IPresetCommandBuilder
                 else commandValues = commandValues + $"--ADLX-Sync=0-false --ADLX-Sync=1-false ";
             }
 
-            if (state.IsNVEnabled == true) commandValues = commandValues + $"--NVIDIA-Clocks={state.NVMaxCore}-{state.NVCore}-{state.NVMem}-{state.NVPower} ";
+            if (state.IsNVEnabled == true)
+                commandValues += FormattableString.Invariant($"--NVIDIA-Clocks={state.NVMaxCore}-{state.NVCore}-{state.NVMem}-{state.NVPower} ");
 
-            if (state.CcdAffinityVisibility == Visibility.Visible) commandValues = commandValues + $"--CCD-Affinity={state.CcdAffinityIndex} ";
+            if (zen && state.CcdAffinityVisibility == Visibility.Visible) commandValues = commandValues + $"--CCD-Affinity={state.CcdAffinityIndex} ";
 
             return commandValues;
-        }
-        private static uint BuildCoperArg(int ccd, int core, int offset)
-        {
-            if (SMUCommands.UseHsmp)
+
+            uint BuildCoperArg(int ccd, int core, int offset)
             {
-                int apicId = ((ccd << 4) | core) << 1;
-                ushort margin = unchecked((ushort)(short)Math.Clamp(offset, short.MinValue, short.MaxValue));
-                return ((uint)apicId << 16) | margin;
+                if (SMUCommands.UseHsmp)
+                {
+                    int apicId = ((ccd << 4) | core) << 1;
+                    ushort margin = unchecked((ushort)(short)Math.Clamp(offset, short.MinValue, short.MaxValue));
+                    return ((uint)apicId << 16) | margin;
+                }
+
+                int magnitude = Math.Min(Math.Abs(offset), 0xFFFFF);
+
+                uint encoded20 =
+                    offset < 0
+                        ? (uint)((0x100000 - magnitude) & 0xFFFFF)
+                        : (uint)(magnitude & 0xFFFFF);
+
+                uint prefix = (uint)((((ccd << 4) | (core / 8 & 15)) << 4 | (core % 8 & 15)) << 20);
+                return NormaliseCoreSelector(hardware.Family, prefix | encoded20);
+            }
+        }
+
+        private static string BuildSmu8Commands(ICustomPresetCommandState state)
+        {
+            var commands = new List<string>();
+            void Add(string name, double value)
+            {
+                if (!double.IsFinite(value) || value != Math.Truncate(value) || value < 0 ||
+                    value > uint.MaxValue || !Smu8Commands.IsValid(name, (uint)value))
+                    throw new ArgumentOutOfRangeException(name);
+                commands.Add($"--{name}={(uint)value}");
             }
 
-            int magnitude = Math.Min(Math.Abs(offset), 0xFFFFF);
+            void AddMargin(string name, double offset)
+            {
+                if (!double.IsFinite(offset) || offset is < -50 or > 0) throw new ArgumentOutOfRangeException(name);
+                Add(name, offset < 0 ? 0x100000 + offset : 0);
+            }
 
-            uint encoded20 =
-                offset < 0
-                    ? (uint)((0x100000 - magnitude) & 0xFFFFF)
-                    : (uint)(magnitude & 0xFFFFF);
+            if (state.IsAPUTempEnabled) Add("tctl-temp", state.APUTemp);
+            if (state.IsSTAPMPowEnabled)
+            {
+                Add("stapm-limit", state.STAPMPow * 1000);
+                if (state.IsFastTimeEnabled) Add("stapm-time", state.FastTime);
+            }
+            if (state.IsFastPowEnabled) Add("fast-limit", state.FastPow * 1000);
+            if (state.IsSlowPowEnabled) Add("slow-limit", state.SlowPow * 1000);
+            if (state.IsAllCOEnabled) AddMargin("set-coall", state.AllCO);
+            if (state.IsGfxCOEnabled) AddMargin("set-cogfx", state.GfxCO);
+            if (state.BoostIndex == 1) Add("power-saving", 0);
+            if (state.BoostIndex == 2) Add("max-performance", 0);
+            return commands.Count == 0 ? "" : string.Join(' ', commands) + " ";
+        }
 
-            uint prefix = (uint)((((ccd << 4) | (core / 8 & 15)) << 4 | (core % 8 & 15)) << 20);
-            return prefix | encoded20;
+        internal static bool IsSharedParameter(string name) => name is "Win-CPU" or "Win-Power" or "UXTUSR"
+            or "ASUS-Power" or "ASUS-Eco" or "ASUS-MUX" or "Refresh-Rate" or "NVIDIA-Clocks"
+            or "ADLX-Lag" or "ADLX-Boost" or "ADLX-RSR" or "ADLX-Chill" or "ADLX-Sync" or "ADLX-ImageSharp";
+
+        internal static string NormalisePresetCommands(string commands)
+        {
+            if (Family.IsPreZen || Family.TYPE == Family.ProcessorType.Unknown)
+            {
+                return string.Join(' ', commands.Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(token =>
+                {
+                    if (!token.StartsWith("--", StringComparison.Ordinal)) return false;
+                    var pair = token[2..].Split('=', 2);
+                    return IsSharedParameter(pair[0]) || Family.IsSmu8 && pair.Length == 2 &&
+                        AutomationCommands.IsSupportedRaw(pair[0], pair[1]);
+                }));
+            }
+
+            const string prefix = "--set-coper=";
+            if (Family.FAM != Family.RyzenFamily.StrixPoint || SMUCommands.UseHsmp ||
+                !commands.Contains(prefix, StringComparison.Ordinal))
+                return commands;
+
+            var tokens = commands.Split(' ');
+            for (int index = 0; index < tokens.Length; index++)
+            {
+                var token = tokens[index];
+                if (!token.StartsWith(prefix, StringComparison.Ordinal) ||
+                    !uint.TryParse(token.AsSpan(prefix.Length), out uint argument))
+                    continue;
+
+                uint corrected = NormaliseCoreSelector(Family.FAM, argument);
+                if (corrected != argument)
+                    tokens[index] = prefix + corrected;
+            }
+
+            return string.Join(' ', tokens);
+        }
+
+        private static uint NormaliseCoreSelector(Family.RyzenFamily family, uint argument)
+        {
+            uint selector = argument >> 20;
+            if (family != Family.RyzenFamily.StrixPoint || selector is < 0x10 or > 0x13)
+                return argument;
+
+            uint correctedSelector = 0x100u + (selector - 0x10u);
+            return (correctedSelector << 20) | (argument & 0xFFFFFu);
         }
 }

@@ -655,6 +655,17 @@ namespace Universal_x86_Tuning_Utility.Scripts.Misc
             {
                 switch (Family.FAM)
                 {
+                    case RyzenFamily.K8:
+                    case RyzenFamily.K10:
+                    case RyzenFamily.K12:
+                    case RyzenFamily.K16:
+                    case RyzenFamily.Carrizo:
+                    case RyzenFamily.Vishera:
+                        return Family.FAM.ToString();
+                    case RyzenFamily.BristolRidge:
+                        return "Bristol Ridge";
+                    case RyzenFamily.StoneyRidge:
+                        return "Stoney Ridge";
                     case RyzenFamily.SummitRidge:
                         return "Summit Ridge";
                     case RyzenFamily.PinnacleRidge:
@@ -773,8 +784,7 @@ namespace Universal_x86_Tuning_Utility.Scripts.Misc
             if (Sse42.IsSupported) list = list + ", SSE4.2";
             if (IsEM64TSupported()) list = list + ", EM64T";
             if (Environment.Is64BitProcess) list = list + ", x86-64";
-            if (IsVirtualizationEnabled() && Family.TYPE == Family.ProcessorType.Intel) list = list + ", VT-x";
-            else if (IsVirtualizationEnabled()) list = list + ", AMD-V";
+            if (TYPE != ProcessorType.Unknown && IsVirtualisationEnabled()) list += TYPE == ProcessorType.Intel ? ", VT-x" : ", AMD-V";
             if (Aes.IsSupported) list = list + ", AES";
             if (Avx.IsSupported) list = list + ", AVX";
             if (Avx2.IsSupported) list = list + ", AVX2";
@@ -797,46 +807,30 @@ namespace Universal_x86_Tuning_Utility.Scripts.Misc
             return input;
         }
 
-        private static bool IsVirtualizationEnabled()
+        private static bool IsVirtualisationEnabled()
         {
             try
             {
-                ManagementObjectSearcher searcher = new ManagementObjectSearcher("root\\CIMV2", "SELECT * FROM Win32_Processor");
-
-                foreach (ManagementObject queryObj in searcher.Get())
-                {
-                    int? virtualizationFirmwareEnabled = queryObj["VirtualizationFirmwareEnabled"] as int?;
-
-                    // Check if virtualization is enabled
-                    if (virtualizationFirmwareEnabled == 1)
-                    {
-                        return true;
-                    }
-                }
+                using var searcher = new ManagementObjectSearcher("root\\CIMV2", "SELECT VirtualizationFirmwareEnabled FROM Win32_Processor");
+                using var processors = searcher.Get();
+                foreach (ManagementObject processor in processors)
+                    if (processor["VirtualizationFirmwareEnabled"] is true) return true;
             }
             catch (ManagementException ex)
             {
-                DiagnosticLogger.LogError(ex, "Failed to check virtualization status");
+                DiagnosticLogger.LogError(ex, "Failed to check virtualisation status");
             }
 
             return false;
         }
 
-        public static bool IsEM64TSupported()
-        {
-            ManagementObject mo;
-            mo = new ManagementObject("Win32_Processor.DeviceID='CPU0'");
-            ushort i = (ushort)mo["Architecture"];
-
-            return i == 9;
-        }
+        public static bool IsEM64TSupported() => TYPE == ProcessorType.Intel && X86Base.X64.IsSupported;
 
         private static bool CheckAVX512Support()
         {
             try
             {
-                if (TYPE != ProcessorType.Intel)
-                    if (FAM < RyzenFamily.Raphael) return false;
+                if (TYPE != ProcessorType.Intel && (!Family.IsZen || FAM < RyzenFamily.Raphael)) return false;
                 return NativeMethods.IsProcessorFeaturePresent(NativeMethods.PF_AVX512F_INSTRUCTIONS_AVAILABLE);
             }
             catch

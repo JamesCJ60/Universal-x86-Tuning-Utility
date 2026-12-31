@@ -216,11 +216,16 @@ namespace Universal_x86_Tuning_Utility.Scripts.AMD_Backend
             if (!ok)
             {
                 returnSize = 0;
-                return Marshal.GetHRForLastWin32Error();
+                int error = Marshal.GetHRForLastWin32Error();
+                return error != 0 ? error : unchecked((int)0x80004005);
             }
 
-            int copyBytes = Math.Min((int)bytesReturned, outBuffer.Length * 8);
-            Buffer.BlockCopy(response, 0, outBuffer, 0, copyBytes);
+            if (bytesReturned > response.Length || (bytesReturned & 7) != 0)
+            {
+                returnSize = 0;
+                return unchecked((int)0x8007000D);
+            }
+            Buffer.BlockCopy(response, 0, outBuffer, 0, (int)bytesReturned);
 
             returnSize = bytesReturned / 8;
             return 0;
@@ -309,7 +314,7 @@ namespace Universal_x86_Tuning_Utility.Scripts.AMD_Backend
             OPEN_EXISTING = 3
         }
 
-        [DllImport("kernel32.dll", CallingConvention = CallingConvention.Winapi)]
+        [DllImport("kernel32.dll", CallingConvention = CallingConvention.Winapi, SetLastError = true)]
         private static extern bool DeviceIoControl(
             SafeFileHandle device,
             ControlCode ioControlCode,

@@ -2,11 +2,6 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
-using System.IO;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
-using System.Xml;
 
 namespace Universal_x86_Tuning_Utility.Services
 {
@@ -14,6 +9,10 @@ namespace Universal_x86_Tuning_Utility.Services
     {
         public int Temp { get; set; }
         public int Power { get; set; }
+        public bool IsFpsBased { get; set; }
+        public bool IsGpuFpsBased { get; set; }
+        public int TargetFps { get; set; } = 60;
+        public int MinPowerLimit { get; set; } = 8;
         public int CO { get; set; }
         public int minGFX { get; set; }
         public int MaxGFX { get; set; }
@@ -53,7 +52,9 @@ namespace Universal_x86_Tuning_Utility.Services
         public bool isWindowsMaxUnparkedCores { get; set; }
         public int windowsMaxUnparkedCores { get; set; } = 100;
 
-        public bool isMag { get; set; }
+        public SuperResolutionOptions SuperResolution { get; set; } = new();
+        [JsonProperty("isMag")]
+        public bool SuperResolutionEnabled { get; set; }
         public bool isVsync { get; set; }
         public bool isRecap { get; set; }
         public int Sharpness { get; set; }
@@ -62,67 +63,43 @@ namespace Universal_x86_Tuning_Utility.Services
         [DefaultValue(true)]
         [JsonProperty(DefaultValueHandling = DefaultValueHandling.Populate)]
         public bool isAutoSwitch { get; set; }
+
+        internal AdaptivePreset Copy()
+        {
+            var preset = (AdaptivePreset)MemberwiseClone();
+            preset.SuperResolution = (SuperResolution ?? new()) with { };
+            return preset;
+        }
     }
 
     public class AdaptivePresetManager
     {
-        private string _filePath;
-        private Dictionary<string, AdaptivePreset> _presets;
+        private readonly PresetFile<AdaptivePreset> _file;
 
-        public AdaptivePresetManager(string filePath)
-        {
-            _filePath = filePath;
-            _presets = new Dictionary<string, AdaptivePreset>();
-            LoadPresets();
-        }
+        public AdaptivePresetManager(string filePath) => _file = new(filePath);
 
-        public IEnumerable<string> GetPresetNames()
-        {
-            return _presets.Keys;
-        }
+        public IEnumerable<string> GetPresetNames() => _file.Names;
 
-        public AdaptivePreset GetPreset(string presetName)
+        public AdaptivePreset? GetPreset(string presetName) => _file.Get(presetName);
+
+        public void SavePreset(string name, AdaptivePreset preset) => _file.Save(name, preset);
+
+        public void DeletePreset(string name) => _file.Delete(name);
+
+        internal void EnsurePresets(IEnumerable<string> names, AdaptivePreset hardwareDefaults)
         {
-            if (_presets.ContainsKey(presetName))
+            _file.Update(presets =>
             {
-                return _presets[presetName];
-            }
-            else
-            {
-                return null;
-            }
-        }
-
-        public void SavePreset(string name, AdaptivePreset preset)
-        {
-            _presets[name] = preset;
-            SavePresets();
-        }
-
-        public void DeletePreset(string name)
-        {
-            _presets.Remove(name);
-            SavePresets();
-        }
-
-        private void LoadPresets()
-        {
-            if (File.Exists(_filePath))
-            {
-                string json = File.ReadAllText(_filePath);
-                _presets = JsonConvert.DeserializeObject<Dictionary<string, AdaptivePreset>>(json);
-            }
-            else
-            {
-                _presets = new Dictionary<string, AdaptivePreset>();
-            }
-        }
-
-
-        private void SavePresets()
-        {
-            string json = JsonConvert.SerializeObject(_presets, Newtonsoft.Json.Formatting.Indented);
-            File.WriteAllText(_filePath, json);
+                var defaults = presets.GetValueOrDefault("Default") ?? hardwareDefaults;
+                bool changed = false;
+                foreach (var name in names)
+                {
+                    if (presets.GetValueOrDefault(name) != null) continue;
+                    presets[name] = defaults.Copy();
+                    changed = true;
+                }
+                return changed;
+            });
         }
     }
 }

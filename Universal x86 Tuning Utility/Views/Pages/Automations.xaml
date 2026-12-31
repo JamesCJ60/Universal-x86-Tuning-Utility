@@ -19,7 +19,9 @@
 
     <Page.Resources>
         <DataTemplate x:Key="PresetLabel">
-            <TextBlock Text="{loc:Localise Value={Binding}, Only='None|PM - Eco Preset|PM - Balanced Preset|PM - Performance Preset|PM - Extreme Preset'}" />
+            <TextBlock Text="{loc:Localise Value={Binding}, Only='None|PM - Eco Preset|PM - Balanced Preset|PM - Performance Preset|PM - Extreme Preset'}"
+                       TextTrimming="CharacterEllipsis"
+                       ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
         </DataTemplate>
         <Style TargetType="{x:Type CheckBox}"
                BasedOn="{StaticResource DefaultCheckBoxStyle}">
@@ -60,7 +62,7 @@
                     </StackPanel>
                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                         <ComboBox x:Name="cbxCharge"
-                                  MinWidth="150"
+                                  Width="330"
                                   Height="37"
                                   SelectedIndex="0"
                                   ItemTemplate="{StaticResource PresetLabel}" ItemsSource="{Binding Presets}" SelectedItem="{Binding SelectedAcPreset, Mode=TwoWay}">
@@ -94,7 +96,7 @@
                     </StackPanel>
                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                         <ComboBox x:Name="cbxDischarge"
-                                  MinWidth="150"
+                                  Width="330"
                                   Height="37"
                                   SelectedIndex="0"
                                   ItemTemplate="{StaticResource PresetLabel}" ItemsSource="{Binding Presets}" SelectedItem="{Binding SelectedDcPreset, Mode=TwoWay}">
@@ -128,7 +130,7 @@
                     </StackPanel>
                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                         <ComboBox x:Name="cbxResume"
-                                  MinWidth="150"
+                                  Width="330"
                                   Height="37"
                                   SelectedIndex="0"
                                   ItemTemplate="{StaticResource PresetLabel}" ItemsSource="{Binding Presets}" SelectedItem="{Binding SelectedResumePreset, Mode=TwoWay}">

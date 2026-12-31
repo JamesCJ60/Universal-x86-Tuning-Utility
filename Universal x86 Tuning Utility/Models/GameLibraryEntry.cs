@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using Universal_x86_Tuning_Utility.Services;
 
 namespace Universal_x86_Tuning_Utility.Models;
 
@@ -11,6 +12,9 @@ public partial class GameLibraryEntry : ObservableObject
     public string Executable { get; init; } = "";
     public string LaunchCommand { get; init; } = "";
     public string IconPath { get; init; } = "";
-    [ObservableProperty] private string _framesPerSecond = "No Data";
-    [ObservableProperty] private string _frameTime = "No Data";
+    public bool IsManual => Launcher == "Manually added game";
+    internal GameHardwareAverages Hardware { get; set; }
+    [ObservableProperty] private string _framesPerSecond = "–";
+    [ObservableProperty] private string _frameTime = "–";
+    [ObservableProperty] private long _playedSeconds;
 }

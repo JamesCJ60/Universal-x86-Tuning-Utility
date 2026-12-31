@@ -26,7 +26,7 @@ namespace Universal_x86_Tuning_Utility.Services
             get
             {
                 lock (_sync)
-                    return _current with { };
+                    return _current;
             }
         }
 

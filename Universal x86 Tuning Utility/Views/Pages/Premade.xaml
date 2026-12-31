@@ -22,14 +22,12 @@
         <Style x:Key="PresetToggleButtonStyle"
                TargetType="{x:Type ToggleButton}"
                BasedOn="{StaticResource DefaultToggleButtonStyle}">
-            <Setter Property="Width" Value="155" />
-            <Setter Property="Height" Value="44" />
             <Setter Property="MinWidth" Value="155" />
             <Setter Property="MinHeight" Value="44" />
             <Setter Property="Margin" Value="4" />
             <Setter Property="Padding" Value="12,5" />
-            <Setter Property="HorizontalAlignment" Value="Center" />
-            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="VerticalAlignment" Value="Stretch" />
             <Setter Property="HorizontalContentAlignment" Value="Center" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
             <Setter Property="FontSize" Value="15" />
@@ -76,7 +74,6 @@
                      MaxWidth="475"
                      MinHeight="280"
                      MaxHeight="310"
-                     Margin="0,0,1,0"
                      Padding="15"
                      HorizontalAlignment="Stretch"
                      VerticalAlignment="Center">
@@ -130,8 +127,6 @@
         </Grid>
 
         <ui:Card Grid.Row="2"
-                 Height="62"
-                 MaxWidth="700"
                  Padding="6"
                  HorizontalAlignment="Center"
                  VerticalAlignment="Bottom">
@@ -141,53 +136,53 @@
                 <ToggleButton x:Name="tbEco"
                               Style="{StaticResource PresetToggleButtonStyle}"
                               Command="{Binding ApplyCommand}" CommandParameter="0" IsChecked="{Binding IsEco, Mode=OneWay}">
-                    <StackPanel Orientation="Horizontal"
+                    <DockPanel
                                 HorizontalAlignment="Center"
                                 VerticalAlignment="Center">
                         <ui:SymbolIcon Symbol="LeafTwo20"
                                        Margin="0,0,8,0"
                                        FontSize="22" />
-                        <TextBlock VerticalAlignment="Center" Text="Eco" />
-                    </StackPanel>
+                        <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" Text="Eco" />
+                    </DockPanel>
                 </ToggleButton>
 
                 <ToggleButton x:Name="tbBal"
                               Style="{StaticResource PresetToggleButtonStyle}"
                               Command="{Binding ApplyCommand}" CommandParameter="1" IsChecked="{Binding IsBalanced, Mode=OneWay}">
-                    <StackPanel Orientation="Horizontal"
+                    <DockPanel
                                 HorizontalAlignment="Center"
                                 VerticalAlignment="Center">
                         <ui:SymbolIcon Symbol="Scales20"
                                        Margin="0,0,8,0"
                                        FontSize="22" />
-                        <TextBlock VerticalAlignment="Center" Text="Balanced" />
-                    </StackPanel>
+                        <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" Text="Balanced" />
+                    </DockPanel>
                 </ToggleButton>
 
                 <ToggleButton x:Name="tbPerf"
                               Style="{StaticResource PresetToggleButtonStyle}"
                               Command="{Binding ApplyCommand}" CommandParameter="2" IsChecked="{Binding IsPerformance, Mode=OneWay}">
-                    <StackPanel Orientation="Horizontal"
+                    <DockPanel
                                 HorizontalAlignment="Center"
                                 VerticalAlignment="Center">
                         <ui:SymbolIcon Symbol="Gauge20"
                                        Margin="0,0,8,0"
                                        FontSize="22" />
-                        <TextBlock VerticalAlignment="Center" Text="Performance" />
-                    </StackPanel>
+                        <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" Text="Performance" />
+                    </DockPanel>
                 </ToggleButton>
 
                 <ToggleButton x:Name="tbEx"
                               Style="{StaticResource PresetToggleButtonStyle}"
                               Command="{Binding ApplyCommand}" CommandParameter="3" IsChecked="{Binding IsExtreme, Mode=OneWay}">
-                    <StackPanel Orientation="Horizontal"
+                    <DockPanel
                                 HorizontalAlignment="Center"
                                 VerticalAlignment="Center">
                         <ui:SymbolIcon Symbol="FastAcceleration20"
                                        Margin="0,0,8,0"
                                        FontSize="22" />
-                        <TextBlock VerticalAlignment="Center" Text="Extreme" />
-                    </StackPanel>
+                        <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" Text="Extreme" />
+                    </DockPanel>
                 </ToggleButton>
             </UniformGrid>
         </ui:Card>

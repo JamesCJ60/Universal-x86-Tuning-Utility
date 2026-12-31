@@ -1,100 +1,80 @@
-﻿using HidSharp.Utility;
-using LibreHardwareMonitor.Hardware;
-using System;
-using System.Collections.Generic;
-using System.ComponentModel.Design;
-using System.Diagnostics;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
-using System.Windows;
-using Universal_x86_Tuning_Utility.Properties;
-using Universal_x86_Tuning_Utility.Scripts.Misc;
+﻿using System;
 
 namespace Universal_x86_Tuning_Utility.Scripts.Adaptive
 {
-    internal class iGPUControl
+    internal sealed class iGPUControl
     {
-        private static int _lastClock = 0; // mhz
-        private static int _lastGpuUsage = 50; // %
-        public static int _currentPowerLimit = 28;
-        public static string commmand = "";
-        private const int LastWindowSize = 8; // Number of samples in the sliding window
-        private static Queue<int> gpuLastLoadSamples = new Queue<int>();
-        private static double averageLastGpuLoad = 0.0;
-        private const int WindowSize = 2; // Number of samples in the sliding window
-        private static Queue<int> gpuLoadSamples = new Queue<int>();
-        private static double averageGpuLoad = 0.0;
-        public static async void UpdateiGPUClock(int maxClock, int minClock, int MaxTemperature, int _powerdraw, int _temperature, int _currentClock, int _gpuLoad, int memClock, int cpuClocks, int minCPUClock)
+        private sealed class LoadAverage
         {
-            try
+            private readonly int[] _samples;
+            private int _index, _count, _total;
+
+            internal LoadAverage(int size) => _samples = new int[size];
+
+            internal int Add(int load)
             {
-                if (_lastClock <= 0) _lastClock = (int)(maxClock / 1.6);
-                int newClock = _currentClock;
-
-                if (_currentClock <= 0) _currentClock = _lastClock;
-                if (averageLastGpuLoad <= 0) averageLastGpuLoad = _gpuLoad;
-                if (averageGpuLoad <= 0) averageGpuLoad = _gpuLoad;
-
-                gpuLoadSamples.Enqueue(_gpuLoad);
-
-                // Remove oldest sample if the window is full
-                if (gpuLoadSamples.Count > WindowSize)
-                {
-                    int oldestSample = gpuLastLoadSamples.Dequeue();
-                    averageGpuLoad = ((averageGpuLoad * WindowSize) - oldestSample + _gpuLoad) / WindowSize;
-                }
-                else averageGpuLoad = ((averageGpuLoad * (gpuLoadSamples.Count - 1)) + _gpuLoad) / gpuLoadSamples.Count;
-
-                _gpuLoad = (int)averageGpuLoad;
-
-                if (_gpuLoad >= 87 && _gpuLoad <= 92 && _temperature <= MaxTemperature && memClock >= 550 && cpuClocks > minCPUClock) newClock = _lastClock;
-                else
-                {
-                    // Remove oldest sample if the window is full
-                    if (gpuLastLoadSamples.Count > LastWindowSize)
-                    {
-                        int oldestSample = gpuLastLoadSamples.Dequeue();
-                        averageLastGpuLoad = ((averageLastGpuLoad * LastWindowSize) - oldestSample + _gpuLoad) / LastWindowSize;
-                    }
-                    else averageLastGpuLoad = ((averageLastGpuLoad * (gpuLastLoadSamples.Count - 1)) + _gpuLoad) / gpuLastLoadSamples.Count;
-
-                    if ((int)averageLastGpuLoad <= 40 && _gpuLoad > 60 && _currentClock < 650 && cpuClocks >= minCPUClock && memClock > 550) newClock = (int)(maxClock / 1.6);
-
-                    if (_gpuLoad > 92 && _temperature <= MaxTemperature && memClock >= 550 && cpuClocks > minCPUClock)
-                    {
-                        if (_currentClock < maxClock / 4) newClock = _currentClock + 75;
-                        else if (_currentClock < maxClock / 3) newClock = _currentClock + 50;
-                        else if (_currentClock < maxClock / 2) newClock = _currentClock + 35;
-                        else if (_currentClock < maxClock / 1.33) newClock = _currentClock + 25;
-                        else newClock = _currentClock + 25;
-                    }
-
-                    else if (_temperature > MaxTemperature || _gpuLoad < 87 || memClock < 550 || cpuClocks < minCPUClock)
-                    {
-                        if (_currentClock > minClock)
-                        {
-                            if (_currentClock > minClock && _gpuLoad > 50) newClock = _currentClock - 25;
-                            else if (_currentClock > minClock && _gpuLoad < 20) newClock = _currentClock - 50;
-                        }
-                    }
-
-                }
-
-                if (_currentClock > maxClock) newClock = maxClock - 10;
-                if (_currentClock < minClock) newClock = minClock + 10;
-
-                if (newClock <= (_lastClock - 15) && newClock > 0 || newClock >= (_lastClock + 15) && newClock > 0)
-                {
-                    commmand = $"--gfx-clk={newClock} ";
-                    _lastClock = newClock;
-                }
-
-                gpuLastLoadSamples.Enqueue(_gpuLoad);
-                _lastGpuUsage = (int)_gpuLoad;
+                _total += load - _samples[_index];
+                _samples[_index] = load;
+                if (++_index == _samples.Length) _index = 0;
+                if (_count < _samples.Length) _count++;
+                return _total / _count;
             }
-            catch (Exception ex) { MessageBox.Show(ex.Message); }
+        }
 
+        private readonly LoadAverage _recentLoad = new(2);
+        private readonly LoadAverage _sustainedLoad = new(8);
+        private int _lastClock;
+        private string _command = "";
+
+        internal string Update(AdaptiveGpuSettings settings, Services.AdaptiveReadings readings, int temperature)
+        {
+            int current = readings.GpuClock;
+            int minimum = settings.Minimum;
+            int maximum = settings.Maximum;
+            if (!settings.Valid || !readings.IncludesGpuTuning || temperature <= 0 ||
+                readings.GpuLoad is < 0 or > 100 || current is <= 0 or > 5000) return "";
+
+            int load = _recentLoad.Add(readings.GpuLoad);
+            int average = _sustainedLoad.Add(load);
+            bool hot = temperature >= settings.Power.Temperature;
+            bool canBoost = temperature <= settings.Power.Temperature - 5 &&
+                readings.GpuMemoryClock >= 550 && readings.CpuClock > settings.CpuFloor;
+            int next = current;
+            if (hot)
+            {
+                if (current <= minimum) return "";
+                next = Math.Min(_lastClock > 0 ? _lastClock : current, current) - 100;
+            }
+            else if (readings.CpuClock <= 0 || readings.GpuMemoryClock <= 0)
+                return "";
+            else if (canBoost && load > 92)
+            {
+                int step = current < maximum / 4 ? 75 : current < maximum / 3 ? 50 : current < maximum / 2 ? 35 : 25;
+                next += step;
+            }
+            else if (canBoost && load >= 87 && _lastClock > 0)
+                next = _lastClock;
+            else if (current > minimum && (load < 87 || !canBoost))
+            {
+                if (load > 50) next -= 25;
+                else if (load < 20) next -= 50;
+            }
+            else if (canBoost && average <= 40 && load > 60 && current < 650)
+                next = (int)(maximum / 1.6);
+
+            if (!canBoost)
+            {
+                if (current < minimum || _lastClock > 0 && _lastClock < minimum) return "";
+                if (_lastClock > 0) next = Math.Min(next, _lastClock);
+            }
+            next = Math.Clamp(next, minimum, maximum);
+            if (_command.Length == 0 || _lastClock < minimum || _lastClock > maximum || hot ||
+                Math.Abs(next - _lastClock) >= 15)
+            {
+                _command = $"--gfx-clk={next} ";
+                _lastClock = next;
+            }
+            return _command;
         }
     }
 }

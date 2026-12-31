@@ -1,10 +1,6 @@
 ﻿using System;
-using System.Collections.Generic;
 using System.ComponentModel;
-using System.Linq;
 using System.Runtime.InteropServices;
-using System.Text;
-using System.Threading.Tasks;
 
 namespace Universal_x86_Tuning_Utility.Scripts.Misc
 {
@@ -127,7 +123,7 @@ namespace Universal_x86_Tuning_Utility.Scripts.Misc
             public LUID adapterId;
             public uint id;
             public uint modeInfoIdx;
-            private DISPLAYCONFIG_VIDEO_OUTPUT_TECHNOLOGY outputTechnology;
+            public DISPLAYCONFIG_VIDEO_OUTPUT_TECHNOLOGY outputTechnology;
             private DISPLAYCONFIG_ROTATION rotation;
             private DISPLAYCONFIG_SCALING scaling;
             private DISPLAYCONFIG_RATIONAL refreshRate;
@@ -212,12 +208,6 @@ namespace Universal_x86_Tuning_Utility.Scripts.Misc
         }
 
         [StructLayout(LayoutKind.Sequential)]
-        public struct DISPLAYCONFIG_TARGET_DEVICE_NAME_FLAGS
-        {
-            public uint value;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
         public struct DISPLAYCONFIG_DEVICE_INFO_HEADER
         {
             public DISPLAYCONFIG_DEVICE_INFO_TYPE type;
@@ -227,20 +217,11 @@ namespace Universal_x86_Tuning_Utility.Scripts.Misc
         }
 
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-        public struct DISPLAYCONFIG_TARGET_DEVICE_NAME
+        private struct DISPLAYCONFIG_SOURCE_DEVICE_NAME
         {
             public DISPLAYCONFIG_DEVICE_INFO_HEADER header;
-            public DISPLAYCONFIG_TARGET_DEVICE_NAME_FLAGS flags;
-            public DISPLAYCONFIG_VIDEO_OUTPUT_TECHNOLOGY outputTechnology;
-            public ushort edidManufactureId;
-            public ushort edidProductCodeId;
-            public uint connectorInstance;
-
-            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)]
-            public string monitorFriendlyDeviceName;
-
-            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
-            public string monitorDevicePath;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+            public string viewGdiDeviceName;
         }
 
         #endregion
@@ -260,30 +241,30 @@ namespace Universal_x86_Tuning_Utility.Scripts.Misc
             );
 
         [DllImport("user32.dll")]
-        public static extern int DisplayConfigGetDeviceInfo(ref DISPLAYCONFIG_TARGET_DEVICE_NAME deviceName);
+        private static extern int DisplayConfigGetDeviceInfo(ref DISPLAYCONFIG_SOURCE_DEVICE_NAME deviceName);
 
         #endregion
 
-        private static DISPLAYCONFIG_TARGET_DEVICE_NAME DeviceName(LUID adapterId, uint targetId)
+        private static string DeviceName(DISPLAYCONFIG_PATH_SOURCE_INFO source)
         {
-            var deviceName = new DISPLAYCONFIG_TARGET_DEVICE_NAME
+            var deviceName = new DISPLAYCONFIG_SOURCE_DEVICE_NAME
             {
                 header =
                 {
-                    size = (uint)Marshal.SizeOf(typeof (DISPLAYCONFIG_TARGET_DEVICE_NAME)),
-                    adapterId = adapterId,
-                    id = targetId,
-                    type = DISPLAYCONFIG_DEVICE_INFO_TYPE.DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME
+                    size = (uint)Marshal.SizeOf<DISPLAYCONFIG_SOURCE_DEVICE_NAME>(),
+                    adapterId = source.adapterId,
+                    id = source.id,
+                    type = DISPLAYCONFIG_DEVICE_INFO_TYPE.DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME
                 }
             };
             var error = DisplayConfigGetDeviceInfo(ref deviceName);
             if (error != ERROR_SUCCESS)
                 throw new Win32Exception(error);
 
-            return deviceName;
+            return deviceName.viewGdiDeviceName;
         }
 
-        public static IEnumerable<DISPLAYCONFIG_TARGET_DEVICE_NAME> GetAllDevices()
+        public static string? GetInternalDisplayName()
         {
             uint pathCount, modeCount;
             var error = GetDisplayConfigBufferSizes(QUERY_DEVICE_CONFIG_FLAGS.QDC_ONLY_ACTIVE_PATHS, out pathCount, out modeCount);
@@ -297,9 +278,17 @@ namespace Universal_x86_Tuning_Utility.Scripts.Misc
             if (error != ERROR_SUCCESS)
                 throw new Win32Exception(error);
 
-            for (var i = 0; i < modeCount; i++)
-                if (displayModes[i].infoType == DISPLAYCONFIG_MODE_INFO_TYPE.DISPLAYCONFIG_MODE_INFO_TYPE_TARGET)
-                    yield return DeviceName(displayModes[i].adapterId, displayModes[i].id);
+            for (var i = 0; i < pathCount; i++)
+            {
+                var path = displayPaths[i];
+                if (path.targetInfo.outputTechnology is
+                    DISPLAYCONFIG_VIDEO_OUTPUT_TECHNOLOGY.DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL or
+                    DISPLAYCONFIG_VIDEO_OUTPUT_TECHNOLOGY.DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED or
+                    DISPLAYCONFIG_VIDEO_OUTPUT_TECHNOLOGY.DISPLAYCONFIG_OUTPUT_TECHNOLOGY_LVDS or
+                    DISPLAYCONFIG_VIDEO_OUTPUT_TECHNOLOGY.DISPLAYCONFIG_OUTPUT_TECHNOLOGY_UDI_EMBEDDED)
+                    return DeviceName(path.sourceInfo);
+            }
+            return null;
         }
     }
 }

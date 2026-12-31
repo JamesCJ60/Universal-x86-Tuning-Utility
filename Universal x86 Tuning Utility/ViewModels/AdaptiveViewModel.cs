@@ -1,12 +1,13 @@
-using GameLib.Core;
 using System;
-using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Windows.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using Universal_x86_Tuning_Utility.Properties;
 using Universal_x86_Tuning_Utility.Scripts;
+using Universal_x86_Tuning_Utility.Scripts.AMD_Backend;
 using Universal_x86_Tuning_Utility.Services;
-using static Universal_x86_Tuning_Utility.Scripts.Game_Manager;
 
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -46,35 +47,109 @@ namespace Universal_x86_Tuning_Utility.ViewModels
         [ObservableProperty]
         private bool _isPresetAutoSwitchEnabled = false;
 
-        [ObservableProperty]
+        public bool SupportsPowerLimits => Family.SupportsPowerLimits;
+        public int MaximumTemperature => Family.IsSmu8 ? Smu8Commands.MaximumTemperature : 105;
+        public int PowerLimitMinimum => Family.IsSmu8 ? 5 : 8;
+        public int PowerLimitMaximum => Family.IsSmu8 ? Smu8Commands.MaximumPower : 300;
+
         private double _temp = 10;
+        public double Temp
+        {
+            get => _temp;
+            set
+            {
+                if (double.IsFinite(value)) SetProperty(ref _temp, Math.Clamp(Math.Round(value), 10, MaximumTemperature));
+            }
+        }
 
-        [ObservableProperty]
         private double _powerLimit = 8;
+        public double PowerLimit
+        {
+            get => _powerLimit;
+            set
+            {
+                if (!double.IsFinite(value)) return;
+                if (SetProperty(ref _powerLimit, Math.Clamp(Math.Round(value), PowerLimitMinimum, PowerLimitMaximum)) && MinPowerLimit > PowerLimit)
+                    MinPowerLimit = PowerLimit;
+            }
+        }
 
         [ObservableProperty]
-        private Visibility _cOVisibility = Visibility.Visible;
+        private bool _isFpsBased;
+
+        [ObservableProperty]
+        private bool _isGpuFpsBased;
+
+        private double _targetFps = 60;
+        public double TargetFps
+        {
+            get => _targetFps;
+            set
+            {
+                if (double.IsFinite(value)) SetProperty(ref _targetFps, Math.Clamp(Math.Round(value), 10, 360));
+            }
+        }
+
+        private double _minPowerLimit = 8;
+        public double MinPowerLimit
+        {
+            get => _minPowerLimit;
+            set
+            {
+                if (double.IsFinite(value)) SetProperty(ref _minPowerLimit, Math.Clamp(Math.Round(value), 5, PowerLimit));
+            }
+        }
+
+        public Visibility COVisibility => Family.UsesSmu && RyzenSmu.SMUCommands.Supports("set-coall")
+            ? Visibility.Visible : Visibility.Collapsed;
 
         [ObservableProperty]
         private bool _isCurveEnabled = false;
 
-        [ObservableProperty]
-        private double _curve = 0;
+        private double _curve;
+        public double Curve
+        {
+            get => _curve;
+            set
+            {
+                if (double.IsFinite(value)) SetProperty(ref _curve, Math.Clamp(Math.Round(value), 0, 50));
+            }
+        }
 
         [ObservableProperty]
-        private Visibility _tBOiGPUVisibility = Visibility.Visible;
+        private Visibility _tBOiGPUVisibility = Visibility.Collapsed;
 
         [ObservableProperty]
         private bool _isTBOiGPUEnabled = false;
 
-        [ObservableProperty]
         private double _maxGfxClk = 200;
+        public double MaxGfxClk
+        {
+            get => _maxGfxClk;
+            set
+            {
+                if (!double.IsFinite(value)) return;
+                double maximum = Math.Clamp(Math.Round(value), 200, 3400);
+                if (MinGfxClk > maximum) MinGfxClk = maximum;
+                SetProperty(ref _maxGfxClk, maximum);
+            }
+        }
 
-        [ObservableProperty]
         private double _minGfxClk = 200;
+        public double MinGfxClk
+        {
+            get => _minGfxClk;
+            set
+            {
+                if (double.IsFinite(value)) SetProperty(ref _minGfxClk, Math.Clamp(Math.Round(value), 200, MaxGfxClk));
+            }
+        }
 
         [ObservableProperty]
         private double _minCpuClk = 1000;
+
+        [ObservableProperty]
+        private SuperResolutionOptions _superResolution = new();
 
         [ObservableProperty]
         private bool _isUXTUSREnabled = false;
@@ -86,7 +161,7 @@ namespace Universal_x86_Tuning_Utility.ViewModels
         private bool _isAutoCapEnabled = false;
 
         [ObservableProperty]
-        private double _sharp = 5;
+        private double _sharp = 35;
 
         [ObservableProperty]
         private int _resScaleIndex = 0;
@@ -158,52 +233,61 @@ namespace Universal_x86_Tuning_Utility.ViewModels
         private readonly IGraphicsHardwareService _graphics;
         private readonly IAdaptiveSensorService _sensorService;
         private readonly IAdaptiveControlService _control;
+        private readonly IGameLibraryService _library;
+        private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
+        private CancellationTokenSource? _libraryScan;
+        private AdaptivePreset? _hardwareDefaults;
+        private bool _syncingGames;
+        private bool _retryScan;
         private AdaptiveReadings _readings = new(0, 0, 0, 0, 0, 0, 0);
         private readonly IPresetApplicationService _application;
 
         private readonly IUserInteractionService _interaction;
+        private int _modeVersion, _readingVersion = -1, _selectionVersion;
+        private Task _modeTask = Task.CompletedTask;
         private Task _updateTask = Task.CompletedTask;
-        private async void adaptive_Tick(object sender, EventArgs e)
+        private async void adaptive_Tick(object? sender, EventArgs e)
         {
-            if (!_updateTask.IsCompleted || IsDisposed) return;
+            if (!_updateTask.IsCompleted || !_modeTask.IsCompleted || IsDisposed) return;
             _updateTask = RunAdaptiveTickAsync();
             try { await _updateTask; }
             catch (Exception error) { Serilog.Log.Error(error, "Adaptive polling failed"); }
         }
         private Task _sensorTask = Task.CompletedTask;
-        private async void sensors_Tick(object sender, EventArgs e)
+        private async void sensors_Tick(object? sender, EventArgs e)
         {
-            if (!_sensorTask.IsCompleted || IsDisposed) return;
+            if (!start || !_sensorTask.IsCompleted || !_modeTask.IsCompleted || IsDisposed) return;
             _sensorTask = ReadSensorsAsync();
             try { await _sensorTask; }
             catch (Exception error) { Serilog.Log.Error(error, "Adaptive polling failed"); }
         }
+        private Task _switchTask = Task.CompletedTask;
+        private async void SwitchPresetTick(object? sender, EventArgs e)
+        {
+            if (!_switchTask.IsCompleted || !start || !IsAutoSwitchEnabled || IsDisposed) return;
+            _switchTask = SwitchPresetAsync();
+            try { await _switchTask; }
+            catch (Exception error) { Serilog.Log.Error(error, "Adaptive preset switching failed"); }
+        }
         private bool _updating;
-        public AdaptiveViewModel(IPresetApplicationService application, IUserInteractionService interaction, IGraphicsHardwareService graphics, IAdaptiveSensorService sensorService, IAdaptiveControlService control)
+        public AdaptiveViewModel(IPresetApplicationService application, IUserInteractionService interaction, IGraphicsHardwareService graphics, IAdaptiveSensorService sensorService, IAdaptiveControlService control, IGameLibraryService library)
         {
             _application = application;
             _graphics = graphics;
             _sensorService = sensorService;
             _control = control;
+            _library = library;
             _interaction = interaction;
             OwnTimer(adaptiveMode);
             OwnTimer(sensors);
+            OwnTimer(_presetSwitch);
         }
 
         protected override async Task InitializeAsync()
         {
-
-
-            await setUp();
-            if (IsDisposed) return;
-
-            adaptiveMode.Interval = TimeSpan.FromSeconds(2);
             adaptiveMode.Tick += new EventHandler(adaptive_Tick);
-            adaptiveMode.Start();
-
-            sensors.Interval = TimeSpan.FromSeconds(2);
             sensors.Tick += new EventHandler(sensors_Tick);
-            sensors.Start();
+            _presetSwitch.Tick += SwitchPresetTick;
 
             Polling = Math.Max(0.1, Settings.Default.polling);
 
@@ -211,27 +295,139 @@ namespace Universal_x86_Tuning_Utility.ViewModels
 
             if (!Settings.Default.isASUS) AsusPowerVisibility = Visibility.Collapsed;
 
-            await Task.CompletedTask;
+            await setUp();
         }
 
         System.Windows.Threading.DispatcherTimer adaptiveMode = new System.Windows.Threading.DispatcherTimer();
         System.Windows.Threading.DispatcherTimer sensors = new System.Windows.Threading.DispatcherTimer();
+        private readonly DispatcherTimer _presetSwitch = new();
+        private bool UseGpuTuning => IsTBOiGPUEnabled && TBOiGPUVisibility == Visibility.Visible;
+        private bool UseGpuFpsTarget => UseGpuTuning && IsGpuFpsBased;
+        private bool UseFpsTarget => SupportsPowerLimits && (IsFpsBased || UseGpuFpsTarget) && TargetFps > 0;
+        bool IAdaptiveControlState.IsGpuFpsBased => UseGpuFpsTarget;
 
-        private static AdaptivePresetManager adaptivePresetManager = new AdaptivePresetManager(Settings.Default.Path + "adaptivePresets.json");
+        private static AdaptivePresetManager Presets() => new(Settings.Default.Path + "adaptivePresets.json");
+
+        partial void OnPollingChanged(double value) => UpdateIntervals();
+
+        partial void OnIsAutoSwitchEnabledChanged(bool value)
+        {
+            _selectionVersion++;
+            UpdateIntervals();
+        }
+
+        partial void OnIsFpsBasedChanged(bool value) => RefreshTracking();
+
+        partial void OnIsGpuFpsBasedChanged(bool value)
+        {
+            if (UseGpuTuning) RefreshTracking();
+        }
+
+        partial void OnIsTBOiGPUEnabledChanged(bool value)
+        {
+            if (IsGpuFpsBased && TBOiGPUVisibility == Visibility.Visible) RefreshTracking();
+        }
+
+        private void RefreshTracking()
+        {
+            _modeVersion++;
+            UpdateIntervals();
+            if (start && !IsDisposed && _modeTask.IsCompleted) _modeTask = RefreshModeAsync();
+        }
+
+        private async Task RefreshModeAsync()
+        {
+            await Task.Yield();
+            await Task.WhenAll(_sensorTask, _updateTask)
+                .ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
+            while (start && !IsDisposed)
+            {
+                int version = _modeVersion;
+                try
+                {
+                    _control.Reset();
+                    await ReadSensorsAsync();
+                    if (start && !IsDisposed && version == _modeVersion) await RunAdaptiveTickAsync();
+                }
+                catch (Exception error) { Serilog.Log.Error(error, "Adaptive mode change failed"); }
+                if (version == _modeVersion) return;
+            }
+        }
+
+        private void UpdateIntervals()
+        {
+            if (IsDisposed) return;
+            double polling = double.IsFinite(Polling) ? Math.Max(0.1, Polling) : 2;
+            bool tracking = start && UseFpsTarget;
+            adaptiveMode.Interval = TimeSpan.FromSeconds(tracking ? Math.Clamp(polling, 0.25, 0.5) : polling);
+            sensors.Interval = TimeSpan.FromSeconds(tracking ? Math.Clamp(polling, 0.25, 1) : polling);
+            _presetSwitch.Interval = TimeSpan.FromSeconds(polling);
+            _presetSwitch.IsEnabled = start && IsAutoSwitchEnabled;
+            sensors.IsEnabled = start;
+            adaptiveMode.IsEnabled = start || (IsActive && Settings.Default.polling != Polling);
+        }
+
+        protected override void OnActivated()
+        {
+            SyncGameOptions();
+            if (_retryScan) ReloadGamesCommand.Execute(null);
+            UpdateIntervals();
+        }
+
+        protected override void OnDeactivated()
+        {
+            if (start) return;
+            adaptiveMode.Stop();
+            sensors.Stop();
+            _presetSwitch.Stop();
+            if (!Settings.Default.isStartAdpative) _libraryScan?.Cancel();
+        }
+
+        private void OnLibraryChanged()
+        {
+            if (IsDisposed || _libraryScan != null || (!IsActive && !start)) return;
+            _dispatcher.BeginInvoke(() =>
+            {
+                if (!IsDisposed && (IsActive || start)) SyncGameOptions();
+            });
+        }
+
+        internal void SyncGameOptions()
+        {
+            var names = Game_Manager.AdaptiveGames.Select(game => game.gameName)
+                .Where(name => !string.IsNullOrWhiteSpace(name)).OrderBy(name => name, StringComparer.CurrentCultureIgnoreCase)
+                .Prepend("Default").Distinct(StringComparer.Ordinal).ToArray();
+            if (PowerPresetOptions.SequenceEqual(names)) return;
+
+            var previous = SelectedPresetName;
+            var selected = names.Contains(previous) ? previous : "Default";
+            _syncingGames = true;
+            try
+            {
+                PowerPresetOptions = new ObservableCollection<string>(names);
+                SelectedPresetName = selected;
+                OnPropertyChanged(nameof(SelectedPresetName));
+                if (_hardwareDefaults != null) Presets().EnsurePresets(names, _hardwareDefaults);
+            }
+            catch (Exception error) { Serilog.Log.Error(error, "Could not initialise Adaptive game presets"); }
+            finally { _syncingGames = false; }
+            if (selected != previous) loadPreset(selected);
+        }
+
         private async Task setUp()
         {
             try
             {
-                if (_graphics.CountRadeonGpus() <= 0)
-                {
-                    TBOiGPUVisibility = Visibility.Collapsed;
-                    ADLXVisibility = Visibility.Collapsed;
-                }
+                if (_graphics.CountRadeonGpus() <= 0) ADLXVisibility = Visibility.Collapsed;
+                else if (Family.IsZen && Family.TYPE == Family.ProcessorType.Amd_Apu && RyzenSmu.SMUCommands.Supports("gfx-clk"))
+                    TBOiGPUVisibility = Visibility.Visible;
 
                 if (_graphics.CountNvidiaGpus() < 1) NVIDIAVisibility = Visibility.Collapsed;
 
-                if (Family.TYPE == Family.ProcessorType.Amd_Desktop_Cpu || Family.FAM == Family.RyzenFamily.DragonRange) PowerLimit = 86;
+                if (Family.IsSmu8 || !SupportsPowerLimits) PowerLimit = 8;
+                else if (Family.TYPE == Family.ProcessorType.Amd_Desktop_Cpu || Family.FAM == Family.RyzenFamily.DragonRange) PowerLimit = 86;
                 else PowerLimit = 28;
+                if (Family.IsSmu8) MinPowerLimit = 5;
                 MaxGfxClk = 1900;
                 MinGfxClk = 400;
                 Temp = 95;
@@ -239,95 +435,50 @@ namespace Universal_x86_Tuning_Utility.ViewModels
                 NVMaxCore = 4000;
                 IsPresetAutoSwitchEnabled = true;
 
-                await Task.Run(() => Game_Manager.installedGames = Game_Manager.syncGame_Library(true));
+                _hardwareDefaults = CreatePreset();
+                Game_Manager.LibraryChanged += OnLibraryChanged;
+                await ReloadGamesAsync();
+                if (IsDisposed) return;
 
-                PowerPresetOptions.Add("Default");
-                foreach (GameLauncherItem item in Game_Manager.installedGames) PowerPresetOptions.Add(item.gameName);
-
-                SelectedPresetName = "Default";
-
-                IEnumerable<string> presetNames = adaptivePresetManager.GetPresetNames();
-
-                foreach (GameLauncherItem item in Game_Manager.installedGames)
-                {
-                    bool containsName = false;
-
-                    foreach (string names in presetNames)
-                    {
-                        if (names.Contains(item.gameName)) containsName = true;
-                    }
-
-                    if (containsName == false)
-                    {
-                        AdaptivePreset preset = new AdaptivePreset
-                        {
-                            Temp = (int)Temp,
-                            Power = (int)PowerLimit,
-                            CO = (int)Curve,
-                            minGFX = (int)MinGfxClk,
-                            MaxGFX = (int)MaxGfxClk,
-                            minCPU = (int)MinCpuClk,
-                            isCO = (bool)IsCurveEnabled,
-                            isGFX = (bool)IsTBOiGPUEnabled,
-                            rsr = (int)RSR,
-                            boost = (int)Boost,
-                            imageSharp = (int)ImageSharp,
-                            isRadeonGraphics = (bool)IsRadeonGraphEnabled,
-                            isRSR = (bool)IsRSREnabled,
-                            isBoost = (bool)IsBoostEnabled,
-                            isAntiLag = (bool)IsAntiLagEnabled,
-                            isImageSharp = (bool)IsImageSharpEnabled,
-                            isSync = (bool)IsSyncEnabled,
-                            isNVIDIA = (bool)IsNVEnabled,
-                            nvMaxCoreClk = (int)NVMaxCore,
-                            nvCoreClk = (int)NVCore,
-                            nvMemClk = (int)NVMem,
-                            asusPowerProfile = (int)AsusPowerIndex,
-                    windowsBoostMode = WindowsBoostModeIndex,
-                    isWindowsMinState = IsWindowsMinStateEnabled,
-                    windowsMinState = (int)WindowsMinState,
-                    isWindowsMaxState = IsWindowsMaxStateEnabled,
-                    windowsMaxState = (int)WindowsMaxState,
-                    isWindowsMaxFrequency = IsWindowsMaxFrequencyEnabled,
-                    windowsMaxFrequency = (int)WindowsMaxFrequency,
-                    isWindowsEpp = IsWindowsEppEnabled,
-                    windowsEpp = (int)WindowsEpp,
-                    isWindowsCoreParking = IsWindowsCoreParkingEnabled,
-                    windowsCoreParking = (int)WindowsCoreParking,
-                    isWindowsMaxUnparkedCores = IsWindowsMaxUnparkedCoresEnabled,
-                    windowsMaxUnparkedCores = (int)WindowsMaxUnparkedCores,
-                            isMag = (bool)IsUXTUSREnabled,
-                            isVsync = (bool)IsVSyncEnabled,
-                            isRecap = (bool)IsAutoCapEnabled,
-                            Sharpness = (int)Sharp,
-                            ResScaleIndex = (int)ResScaleIndex,
-                            isAutoSwitch = (bool)IsPresetAutoSwitchEnabled
-                        };
-                        adaptivePresetManager.SavePreset(item.gameName, preset);
-                    }
-
-                    if (Family.TYPE == Family.ProcessorType.Intel)
-                    {
-                        COVisibility = Visibility.Collapsed;
-                        TBOiGPUVisibility = Visibility.Collapsed;
-                    }
-
-                }
-
-
-                CanStart = true;
                 CanSave = true;
 
-                if (Settings.Default.isStartAdpative) await ToggleAdaptiveMode();
+                if (Settings.Default.isStartAdpative) await ToggleAdaptiveCommand.ExecuteAsync(null);
+                CanStart = !IsDisposed;
             }
             catch (Exception ex) { Serilog.Log.Error(ex, "Operation failed in AdaptiveViewModel"); }
         }
 
-        bool start = false;
+        internal bool IsRunning => start;
+        private bool start;
+        private Task? _shutdown;
+
+        private async Task FinishPollingAsync()
+        {
+            await Task.WhenAll(_sensorTask, _updateTask, _switchTask, _modeTask)
+                .ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
+            try { _control.Reset(); }
+            finally { _sensorService.Close(); }
+        }
+
         [RelayCommand]
         private async Task ToggleAdaptiveAsync()
         {
             await ToggleAdaptiveMode();
+        }
+
+        private bool _widgetToggle;
+
+        internal async Task<bool> SetRunningFromWidgetAsync(bool running)
+        {
+            if (IsDisposed || ToggleAdaptiveCommand.IsRunning || _widgetToggle) return false;
+            if (start == running) return Settings.Default.isAdaptiveModeRunning == running;
+            _widgetToggle = true;
+            try
+            {
+                await ToggleAdaptiveCommand.ExecuteAsync(null);
+                return start == running && Settings.Default.isAdaptiveModeRunning == running;
+            }
+            finally { _widgetToggle = false; }
         }
 
         private async Task ToggleAdaptiveMode()
@@ -340,35 +491,44 @@ namespace Universal_x86_Tuning_Utility.ViewModels
                     start = false;
                     StartIconSymbol = Wpf.Ui.Controls.SymbolRegular.Play20;
                     StartTextText = "Start Adaptive Mode";
-                    try { await Task.WhenAll(_sensorTask, _updateTask); }
-                    finally { _sensorService.Close(); }
+                    UpdateIntervals();
+                    await (_shutdown ??= FinishPollingAsync());
+                    LastAppliedSettingsService.ClearPremade();
                     Settings.Default.isAdaptiveModeRunning = false;
                     Settings.Default.Save();
 
                 }
                 else
                 {
-                    start = false;
+                    _shutdown = null;
                     StartIconSymbol = Wpf.Ui.Controls.SymbolRegular.Stop20;
                     StartTextText = "Stop Adaptive Mode";
-                    await _sensorService.OpenAsync();
-                    _readings = await _sensorService.ReadAsync();
+                    _sensorTask = OpenSensorsAsync();
+                    await _sensorTask;
+                    if (IsDisposed) return;
                     _control.Reset();
-                    if (IsDisposed) { _sensorService.Close(); return; }
-                    start = true;
                     Settings.Default.isAdaptiveModeRunning = true;
+                    await GamePresetService.UpdateAsync(null);
+                    if (IsDisposed) return;
+                    start = true;
+                    UpdateIntervals();
+                    if (_readingVersion != _modeVersion) _modeTask = RefreshModeAsync();
                     Settings.Default.Save();
+                    LastAppliedSettingsService.ClearPremade();
                 }
             }
             catch (Exception error)
             {
+                if (IsDisposed) return;
                 start = false;
-                _sensorService.Close();
+                UpdateIntervals();
+                await (_shutdown ??= FinishPollingAsync());
                 Settings.Default.isAdaptiveModeRunning = false;
                 Settings.Default.Save();
                 StartIconSymbol = Wpf.Ui.Controls.SymbolRegular.Play20;
                 StartTextText = "Start Adaptive Mode";
-                _interaction.ShowError(error.Message);
+                if (_widgetToggle) Serilog.Log.Warning(error, "Could not change Adaptive Mode from Game Bar");
+                else _interaction.ShowError(error.Message);
             }
         }
 
@@ -379,31 +539,19 @@ namespace Universal_x86_Tuning_Utility.ViewModels
             _updating = true;
             try
             {
-                if (start == true)
-                {
-                    await update();
-                }
+                if (start && _readingVersion == _modeVersion) await update();
                 if (IsDisposed) return;
                 if (Settings.Default.polling != Polling)
                 {
-                    Settings.Default.polling = (double)Polling;
+                    Settings.Default.polling = Polling;
                     Settings.Default.Save();
                 }
-
-                if (adaptiveMode.Interval != TimeSpan.FromSeconds(Math.Max(0.1, Polling)))
-                {
-                    adaptiveMode.Stop();
-                    adaptiveMode.Interval = TimeSpan.FromSeconds(Math.Max(0.1, Polling));
-                    adaptiveMode.Start();
-                }
-                if (sensors.Interval != TimeSpan.FromSeconds(Math.Max(0.1, Polling)))
-                {
-                    sensors.Stop();
-                    sensors.Interval = TimeSpan.FromSeconds(Math.Max(0.1, Polling));
-                    sensors.Start();
-                }
             }
-            finally { _updating = false; }
+            finally
+            {
+                _updating = false;
+                if (!start) adaptiveMode.Stop();
+            }
         }
 
 
@@ -411,8 +559,8 @@ namespace Universal_x86_Tuning_Utility.ViewModels
         {
             try
             {
-                adaptivePresetManager = new AdaptivePresetManager(Settings.Default.Path + "adaptivePresets.json");
-                AdaptivePreset myPreset = adaptivePresetManager.GetPreset(presetName);
+                var presets = Presets();
+                var myPreset = presets.GetPreset(presetName) ?? presets.GetPreset("Default") ?? _hardwareDefaults;
 
                 if (myPreset != null)
                 {
@@ -420,15 +568,19 @@ namespace Universal_x86_Tuning_Utility.ViewModels
 
                     Temp = myPreset.Temp;
                     PowerLimit = myPreset.Power;
+                    MinPowerLimit = myPreset.MinPowerLimit;
+                    TargetFps = myPreset.TargetFps > 0 ? myPreset.TargetFps : 60;
+                    IsFpsBased = SupportsPowerLimits && myPreset.IsFpsBased && myPreset.TargetFps > 0;
                     Curve = myPreset.CO;
                     MaxGfxClk = myPreset.MaxGFX;
                     MinGfxClk = myPreset.minGFX;
                     MinCpuClk = myPreset.minCPU;
 
-                    IsCurveEnabled = myPreset.isCO;
-                    IsTBOiGPUEnabled = myPreset.isGFX;
+                    IsCurveEnabled = COVisibility == Visibility.Visible && myPreset.isCO;
+                    IsTBOiGPUEnabled = TBOiGPUVisibility == Visibility.Visible && myPreset.isGFX;
+                    IsGpuFpsBased = TBOiGPUVisibility == Visibility.Visible && myPreset.IsGpuFpsBased;
 
-                    IsRadeonGraphEnabled = myPreset.isRadeonGraphics;
+                    IsRadeonGraphEnabled = ADLXVisibility == Visibility.Visible && myPreset.isRadeonGraphics;
                     IsAntiLagEnabled = myPreset.isAntiLag;
                     IsRSREnabled = myPreset.isRSR;
                     IsBoostEnabled = myPreset.isBoost;
@@ -438,7 +590,7 @@ namespace Universal_x86_Tuning_Utility.ViewModels
                     Boost = myPreset.boost;
                     ImageSharp = myPreset.imageSharp;
 
-                    IsNVEnabled = myPreset.isNVIDIA;
+                    IsNVEnabled = NVIDIAVisibility == Visibility.Visible && myPreset.isNVIDIA;
                     NVMaxCore = myPreset.nvMaxCoreClk;
                     NVCore = myPreset.nvCoreClk;
                     NVMem = myPreset.nvMemClk;
@@ -458,7 +610,8 @@ namespace Universal_x86_Tuning_Utility.ViewModels
                     IsWindowsMaxUnparkedCoresEnabled = myPreset.isWindowsMaxUnparkedCores;
                     WindowsMaxUnparkedCores = myPreset.windowsMaxUnparkedCores;
 
-                    IsUXTUSREnabled = myPreset.isMag;
+                    SuperResolution = (myPreset.SuperResolution ?? new()) with { };
+                    IsUXTUSREnabled = myPreset.SuperResolutionEnabled;
                     IsVSyncEnabled = myPreset.isVsync;
                     IsAutoCapEnabled = myPreset.isRecap;
                     Sharp = myPreset.Sharpness;
@@ -468,92 +621,121 @@ namespace Universal_x86_Tuning_Utility.ViewModels
             catch (Exception ex) { Serilog.Log.Error(ex, "Operation failed in AdaptiveViewModel"); }
         }
 
-        private void savePreset(string presetName)
+        private AdaptivePreset CreatePreset() => new()
         {
-            try
-            {
-                AdaptivePreset preset = new AdaptivePreset
-                {
-                    Temp = (int)Temp,
-                    Power = (int)PowerLimit,
-                    CO = (int)Curve,
-                    minGFX = (int)MinGfxClk,
-                    MaxGFX = (int)MaxGfxClk,
-                    minCPU = (int)MinCpuClk,
-                    isCO = (bool)IsCurveEnabled,
-                    isGFX = (bool)IsTBOiGPUEnabled,
-                    rsr = (int)RSR,
-                    boost = (int)Boost,
-                    imageSharp = (int)ImageSharp,
-                    isRadeonGraphics = (bool)IsRadeonGraphEnabled,
-                    isRSR = (bool)IsRSREnabled,
-                    isBoost = (bool)IsBoostEnabled,
-                    isAntiLag = (bool)IsAntiLagEnabled,
-                    isImageSharp = (bool)IsImageSharpEnabled,
-                    isSync = (bool)IsSyncEnabled,
-                    isNVIDIA = (bool)IsNVEnabled,
-                    nvMaxCoreClk = (int)NVMaxCore,
-                    nvCoreClk = (int)NVCore,
-                    nvMemClk = (int)NVMem,
-                    asusPowerProfile = (int)AsusPowerIndex,
-                    windowsBoostMode = WindowsBoostModeIndex,
-                    isWindowsMinState = IsWindowsMinStateEnabled,
-                    windowsMinState = (int)WindowsMinState,
-                    isWindowsMaxState = IsWindowsMaxStateEnabled,
-                    windowsMaxState = (int)WindowsMaxState,
-                    isWindowsMaxFrequency = IsWindowsMaxFrequencyEnabled,
-                    windowsMaxFrequency = (int)WindowsMaxFrequency,
-                    isWindowsEpp = IsWindowsEppEnabled,
-                    windowsEpp = (int)WindowsEpp,
-                    isWindowsCoreParking = IsWindowsCoreParkingEnabled,
-                    windowsCoreParking = (int)WindowsCoreParking,
-                    isWindowsMaxUnparkedCores = IsWindowsMaxUnparkedCoresEnabled,
-                    windowsMaxUnparkedCores = (int)WindowsMaxUnparkedCores,
-                    isMag = (bool)IsUXTUSREnabled,
-                    isVsync = (bool)IsVSyncEnabled,
-                    isRecap = (bool)IsAutoCapEnabled,
-                    Sharpness = (int)Sharp,
-                    ResScaleIndex = (int)ResScaleIndex,
-                    isAutoSwitch = (bool)IsPresetAutoSwitchEnabled
-                };
-                adaptivePresetManager.SavePreset(presetName, preset);
-            }
-            catch (Exception ex) { Serilog.Log.Error(ex, "Operation failed in AdaptiveViewModel"); }
+            Temp = (int)Temp,
+            Power = (int)PowerLimit,
+            IsFpsBased = SupportsPowerLimits && IsFpsBased,
+            IsGpuFpsBased = TBOiGPUVisibility == Visibility.Visible && IsGpuFpsBased,
+            TargetFps = (int)TargetFps,
+            MinPowerLimit = (int)MinPowerLimit,
+            CO = (int)Curve,
+            minGFX = (int)MinGfxClk,
+            MaxGFX = (int)MaxGfxClk,
+            minCPU = (int)MinCpuClk,
+            isCO = COVisibility == Visibility.Visible && IsCurveEnabled,
+            isGFX = UseGpuTuning,
+            rsr = (int)RSR,
+            boost = (int)Boost,
+            imageSharp = (int)ImageSharp,
+            isRadeonGraphics = (bool)IsRadeonGraphEnabled,
+            isRSR = (bool)IsRSREnabled,
+            isBoost = (bool)IsBoostEnabled,
+            isAntiLag = (bool)IsAntiLagEnabled,
+            isImageSharp = (bool)IsImageSharpEnabled,
+            isSync = (bool)IsSyncEnabled,
+            isNVIDIA = (bool)IsNVEnabled,
+            nvMaxCoreClk = (int)NVMaxCore,
+            nvCoreClk = (int)NVCore,
+            nvMemClk = (int)NVMem,
+            asusPowerProfile = (int)AsusPowerIndex,
+            windowsBoostMode = WindowsBoostModeIndex,
+            isWindowsMinState = IsWindowsMinStateEnabled,
+            windowsMinState = (int)WindowsMinState,
+            isWindowsMaxState = IsWindowsMaxStateEnabled,
+            windowsMaxState = (int)WindowsMaxState,
+            isWindowsMaxFrequency = IsWindowsMaxFrequencyEnabled,
+            windowsMaxFrequency = (int)WindowsMaxFrequency,
+            isWindowsEpp = IsWindowsEppEnabled,
+            windowsEpp = (int)WindowsEpp,
+            isWindowsCoreParking = IsWindowsCoreParkingEnabled,
+            windowsCoreParking = (int)WindowsCoreParking,
+            isWindowsMaxUnparkedCores = IsWindowsMaxUnparkedCoresEnabled,
+            windowsMaxUnparkedCores = (int)WindowsMaxUnparkedCores,
+            SuperResolution = SuperResolution with { },
+            SuperResolutionEnabled = IsUXTUSREnabled,
+            isVsync = (bool)IsVSyncEnabled,
+            isRecap = (bool)IsAutoCapEnabled,
+            Sharpness = (int)Sharp,
+            ResScaleIndex = (int)ResScaleIndex,
+            isAutoSwitch = (bool)IsPresetAutoSwitchEnabled
+        };
+
+        internal bool SaveSelectedPreset()
+        {
+            if (!CanSave || IsDisposed || string.IsNullOrWhiteSpace(SelectedPresetName)) return false;
+            Presets().SavePreset(SelectedPresetName, CreatePreset());
+            return true;
         }
 
+        internal bool SavePresetAutoSwitch()
+        {
+            if (!CanSave || IsDisposed || string.IsNullOrWhiteSpace(SelectedPresetName) || SelectedPresetName == "Default") return false;
+            var presets = Presets();
+            var preset = presets.GetPreset(SelectedPresetName);
+            if (preset == null) return false;
+            if (preset.isAutoSwitch == IsPresetAutoSwitchEnabled) return true;
+            preset = preset.Copy();
+            preset.isAutoSwitch = IsPresetAutoSwitchEnabled;
+            presets.SavePreset(SelectedPresetName, preset);
+            return true;
+        }
 
         [RelayCommand]
         private async Task ReloadGamesAsync()
         {
+            if (IsDisposed || _libraryScan != null) return;
+            _retryScan = false;
+            using var scan = _libraryScan = new CancellationTokenSource();
             try
             {
-
-                await Task.Run(() => Game_Manager.installedGames = Game_Manager.syncGame_Library(true));
-                PowerPresetOptions.Clear();
-                PowerPresetOptions.Add("Default");
-                foreach (GameLauncherItem item in Game_Manager.installedGames) PowerPresetOptions.Add(item.gameName);
-                SelectedPresetName = "Default";
+                await _library.RefreshAsync(scan.Token);
             }
-            catch (Exception ex) { Serilog.Log.Error(ex, "Operation failed in AdaptiveViewModel"); }
+            catch (OperationCanceledException) when (scan.IsCancellationRequested) { _retryScan = true; }
+            catch (Exception error) { Serilog.Log.Error(error, "Could not refresh Adaptive games"); }
+            finally { _libraryScan = null; }
+            if (!IsDisposed && (IsActive || start || Settings.Default.isStartAdpative)) SyncGameOptions();
         }
 
         [RelayCommand]
         private void SavePreset()
         {
-            if (!string.IsNullOrWhiteSpace(SelectedPresetName)) savePreset(SelectedPresetName);
+            try { SaveSelectedPreset(); }
+            catch (Exception ex) { Serilog.Log.Error(ex, "Operation failed in AdaptiveViewModel"); }
+        }
+
+        private async Task OpenSensorsAsync()
+        {
+            await _sensorService.OpenAsync();
+            if (!IsDisposed) await ReadSensorsAsync();
         }
 
         private async Task ReadSensorsAsync()
         {
-            if (!start || IsDisposed) return;
-            _readings = await _sensorService.ReadAsync();
-            if (!start || IsDisposed) return;
-            if (IsAutoSwitchEnabled)
-            {
-                var game = await _sensorService.FindRunningGameAsync();
-                if (!IsDisposed && PowerPresetOptions.Contains(game) && SelectedPresetName != game)
-                    SelectedPresetName = game;
-            }
+            int version = _modeVersion;
+            var readings = await _sensorService.ReadAsync(UseFpsTarget, UseGpuTuning, UseGpuFpsTarget);
+            if (IsDisposed || version != _modeVersion) return;
+            _readings = readings;
+            _readingVersion = version;
+        }
+
+        private async Task SwitchPresetAsync()
+        {
+            int selection = _selectionVersion;
+            var game = await _sensorService.FindRunningGameAsync();
+            if (selection == _selectionVersion && start && IsAutoSwitchEnabled && !IsDisposed &&
+                PowerPresetOptions.Contains(game) && SelectedPresetName != game)
+                SelectedPresetName = game;
         }
 
 
@@ -570,10 +752,8 @@ namespace Universal_x86_Tuning_Utility.ViewModels
 
         partial void OnSelectedPresetNameChanged(string value)
         {
-
-            string presetName = value;
-            loadPreset(presetName);
-
+            _selectionVersion++;
+            if (!_syncingGames && !string.IsNullOrWhiteSpace(value)) loadPreset(value);
         }
 
         partial void OnIsBoostEnabledChanged(bool value)
@@ -595,22 +775,22 @@ namespace Universal_x86_Tuning_Utility.ViewModels
         {
             if (value) IsRSREnabled = false;
         }
-        public override async Task StopAsync()
+        public override Task StopAsync()
         {
             var baseStop = base.StopAsync();
-            try
-            {
-                await Task.WhenAll(baseStop, _sensorTask, _updateTask,
-                    ToggleAdaptiveCommand.ExecutionTask ?? Task.CompletedTask,
-                    ReloadGamesCommand.ExecutionTask ?? Task.CompletedTask);
-            }
-            finally { _sensorService.Close(); }
+            return Task.WhenAll(baseStop, _shutdown ?? Task.CompletedTask,
+                ToggleAdaptiveCommand.ExecutionTask ?? Task.CompletedTask,
+                ReloadGamesCommand.ExecutionTask ?? Task.CompletedTask);
         }
 
         public override void Dispose()
         {
-            base.Dispose();
+            if (IsDisposed) return;
+            Game_Manager.LibraryChanged -= OnLibraryChanged;
             start = false;
+            base.Dispose();
+            _libraryScan?.Cancel();
+            _shutdown ??= FinishPollingAsync();
             Settings.Default.isAdaptiveModeRunning = false;
         }
     }

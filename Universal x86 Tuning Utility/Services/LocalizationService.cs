@@ -1,8 +1,8 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
-using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -47,12 +47,13 @@ namespace Universal_x86_Tuning_Utility.Services
             new("ar-SA", "العربية (السعودية)")
         };
 
-        private static readonly Dictionary<string, Dictionary<string, string>> Catalogues = new(StringComparer.OrdinalIgnoreCase);
-        private static readonly ConditionalWeakTable<object, Dictionary<string, string>> Sources = new();
-        private static readonly ConditionalWeakTable<object, TrackingMarker> TrackingMarkers = new();
-        private static readonly List<WeakReference<object>> TrackedElements = new();
-        private static readonly object TrackingSync = new();
-        private static readonly string[] StringProperties = { "Text", "Content", "Header", "Title", "Message", "ToolTip", "PlaceholderText" };
+        private static readonly ConcurrentDictionary<string, Dictionary<string, string>> Catalogues = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary<string, string> SourceKeys = new(StringComparer.Ordinal);
+        private static readonly ConditionalWeakTable<object, Dictionary<string, (string Key, string Text)>> Sources = new();
+        private static readonly ConditionalWeakTable<object, object> TrackedElements = new();
+        private static readonly ConcurrentDictionary<Type, LocalisedProperty[]> Properties = new();
+        private static readonly string[] StringProperties = { "Content", "Header", "Title", "Message", "ToolTip", "PlaceholderText" };
+        private readonly record struct LocalisedProperty(PropertyInfo Info, DependencyProperty? Property);
         private static bool _isInitialised;
 
         public static IReadOnlyList<LanguageOption> SupportedLanguages => Languages;
@@ -87,12 +88,12 @@ namespace Universal_x86_Tuning_Utility.Services
                 return;
             }
 
-            RefreshTrackedElements();
-
+            var visited = new HashSet<object>(ReferenceEqualityComparer.Instance);
             foreach (Window window in Application.Current.Windows)
-            {
-                ApplyTree(window, new HashSet<object>(ReferenceEqualityComparer.Instance));
-            }
+                ApplyTree(window, visited);
+
+            foreach (var entry in TrackedElements)
+                if (!visited.Contains(entry.Key)) ApplyElement(entry.Key);
 
             CultureChanged?.Invoke(null, EventArgs.Empty);
         }
@@ -119,21 +120,6 @@ namespace Universal_x86_Tuning_Utility.Services
                 return englishText;
             }
 
-            if (!source.Contains("{0}", StringComparison.Ordinal) && source.StartsWith("Your preset ", StringComparison.Ordinal) && source.EndsWith(" has been saved successfully!", StringComparison.Ordinal))
-            {
-                return Format("Your preset {0} has been saved successfully!", source[12..^29]);
-            }
-
-            if (!source.Contains("{0}", StringComparison.Ordinal) && source.StartsWith("Your preset ", StringComparison.Ordinal) && source.EndsWith(" has been deleted successfully!", StringComparison.Ordinal))
-            {
-                return Format("Your preset {0} has been deleted successfully!", source[12..^31]);
-            }
-
-            if (!source.Contains("{0}", StringComparison.Ordinal) && source.StartsWith("Launching ", StringComparison.Ordinal))
-            {
-                return Format("Launching {0}", source[10..]);
-            }
-
             return source;
         }
 
@@ -144,56 +130,12 @@ namespace Universal_x86_Tuning_Utility.Services
 
         private static void ElementLoaded(object sender, RoutedEventArgs e)
         {
-            TrackElement(sender);
             ApplyElement(sender);
 
             if (sender is Page or Window)
             {
                 ((DispatcherObject)sender).Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
                     ApplyTree(sender, new HashSet<object>(ReferenceEqualityComparer.Instance))));
-            }
-        }
-
-        private static void TrackElement(object element)
-        {
-            lock (TrackingSync)
-            {
-                if (TrackingMarkers.TryGetValue(element, out _))
-                {
-                    return;
-                }
-
-                TrackingMarkers.Add(element, new TrackingMarker());
-                TrackedElements.Add(new WeakReference<object>(element));
-
-                if (TrackedElements.Count > 4096)
-                {
-                    TrackedElements.RemoveAll(reference => !reference.TryGetTarget(out _));
-                }
-            }
-        }
-
-        private static void RefreshTrackedElements()
-        {
-            List<object> elements = new();
-            lock (TrackingSync)
-            {
-                for (var index = TrackedElements.Count - 1; index >= 0; index--)
-                {
-                    if (TrackedElements[index].TryGetTarget(out var element))
-                    {
-                        elements.Add(element);
-                    }
-                    else
-                    {
-                        TrackedElements.RemoveAt(index);
-                    }
-                }
-            }
-
-            foreach (var element in elements)
-            {
-                ApplyElement(element);
             }
         }
 
@@ -204,7 +146,6 @@ namespace Universal_x86_Tuning_Utility.Services
                 return;
             }
 
-            TrackElement(element);
             ApplyElement(element);
 
             if (element is DependencyObject dependencyObject)
@@ -229,40 +170,46 @@ namespace Universal_x86_Tuning_Utility.Services
                 return;
             }
 
-            foreach (var propertyName in StringProperties)
-            {
-                ApplyProperty(element, propertyName);
-            }
+            var properties = Properties.GetOrAdd(element.GetType(), GetLocalisedProperties);
+            if (properties.Length == 0 && element is not (TextBlock or Run or AccessText)) return;
+            TrackedElements.TryAdd(element, string.Empty);
+
+            if (element is TextBlock textBlock)
+                ApplyDependencyProperty(textBlock, TextBlock.TextProperty, "Text");
+            else if (element is Run run)
+                ApplyDependencyProperty(run, Run.TextProperty, "Text");
+            else if (element is AccessText accessText)
+                ApplyDependencyProperty(accessText, AccessText.TextProperty, "Text");
+
+            foreach (var property in properties)
+                ApplyProperty(element, property);
         }
 
-        private static void ApplyProperty(object element, string propertyName)
+        private static LocalisedProperty[] GetLocalisedProperties(Type type)
         {
-            if (propertyName == "Text")
+            var properties = new List<LocalisedProperty>();
+            foreach (var name in StringProperties)
             {
-                if (element is TextBlock textBlock)
-                    ApplyDependencyProperty(textBlock, TextBlock.TextProperty, propertyName);
-                else if (element is Run run)
-                    ApplyDependencyProperty(run, Run.TextProperty, propertyName);
-                else if (element is AccessText accessText)
-                    ApplyDependencyProperty(accessText, AccessText.TextProperty, propertyName);
+                var property = type.GetProperty(name, BindingFlags.Instance | BindingFlags.Public);
+                if (property == null || (property.PropertyType != typeof(string) && property.PropertyType != typeof(object)) ||
+                    !property.CanRead || !property.CanWrite || property.GetIndexParameters().Length != 0)
+                    continue;
+
+                var descriptor = typeof(DependencyObject).IsAssignableFrom(type)
+                    ? DependencyPropertyDescriptor.FromName(name, type, type) : null;
+                properties.Add(new LocalisedProperty(property, descriptor?.DependencyProperty));
+            }
+            return properties.ToArray();
+        }
+
+        private static void ApplyProperty(object element, LocalisedProperty localised)
+        {
+            if (localised.Property != null && element is DependencyObject dependencyObject &&
+                BindingOperations.IsDataBound(dependencyObject, localised.Property))
                 return;
-            }
 
-            var property = element.GetType().GetProperty(propertyName, BindingFlags.Instance | BindingFlags.Public);
-            if (property == null || (property.PropertyType != typeof(string) && property.PropertyType != typeof(object)) || !property.CanRead || !property.CanWrite || property.GetIndexParameters().Length != 0)
-            {
-                return;
-            }
-
-            if (element is DependencyObject dependencyObject)
-            {
-                var descriptor = DependencyPropertyDescriptor.FromName(propertyName, element.GetType(), element.GetType());
-                if (descriptor != null && BindingOperations.IsDataBound(dependencyObject, descriptor.DependencyProperty))
-                {
-                    return;
-                }
-            }
-
+            var property = localised.Info;
+            var propertyName = property.Name;
             string? value;
             try
             {
@@ -273,19 +220,8 @@ namespace Universal_x86_Tuning_Utility.Services
                 return;
             }
 
-            var values = Sources.GetOrCreateValue(element);
-            if (!values.TryGetValue(propertyName, out var source))
-            {
-                if (string.IsNullOrWhiteSpace(value))
-                {
-                    return;
-                }
-
-                source = FindSource(value);
-                values[propertyName] = source;
-            }
-
-            var translated = Get(source);
+            if (string.IsNullOrWhiteSpace(value)) return;
+            var translated = TranslateProperty(element, propertyName, value);
             if (string.Equals(value, translated, StringComparison.Ordinal))
             {
                 return;
@@ -312,18 +248,21 @@ namespace Universal_x86_Tuning_Utility.Services
                 return;
             }
 
-            var values = Sources.GetOrCreateValue(element);
-            if (!values.TryGetValue(propertyName, out var source))
-            {
-                source = FindSource(value);
-                values[propertyName] = source;
-            }
-
-            var translated = Get(source);
+            var translated = TranslateProperty(element, propertyName, value);
             if (!string.Equals(value, translated, StringComparison.Ordinal))
             {
                 element.SetCurrentValue(property, translated);
             }
+        }
+
+        private static string TranslateProperty(object element, string propertyName, string value)
+        {
+            var values = Sources.GetOrCreateValue(element);
+            var key = values.TryGetValue(propertyName, out var previous) && previous.Text == value
+                ? previous.Key : FindSource(value);
+            var translated = Get(key);
+            values[propertyName] = (key, translated);
+            return translated;
         }
 
         private static void LoadCatalogue(string cultureName)
@@ -341,44 +280,18 @@ namespace Universal_x86_Tuning_Utility.Services
                 return;
             }
 
-            using var reader = new StreamReader(stream);
-            Catalogues[cultureName] = JsonSerializer.Deserialize<Dictionary<string, string>>(reader.ReadToEnd()) ?? new Dictionary<string, string>(StringComparer.Ordinal);
+            var catalogue = JsonSerializer.Deserialize<Dictionary<string, string>>(stream) ?? new(StringComparer.Ordinal);
+            foreach (var entry in catalogue)
+                SourceKeys.TryAdd(entry.Value, entry.Key);
+            Catalogues[cultureName] = catalogue;
         }
 
         private static string FindSource(string value)
         {
-            if (Catalogues.TryGetValue("en-GB", out var sourceCatalogue) && sourceCatalogue.ContainsKey(value))
-                return value;
-
-            foreach (var catalogue in Catalogues.Values)
-            {
-                foreach (var entry in catalogue)
-                {
-                    if (!string.Equals(entry.Value, value, StringComparison.Ordinal))
-                    {
-                        continue;
-                    }
-
-                    if (Catalogues.TryGetValue("en-GB", out var english))
-                    {
-                        foreach (var englishEntry in english)
-                        {
-                            if (string.Equals(englishEntry.Value, entry.Key, StringComparison.Ordinal))
-                            {
-                                return englishEntry.Key;
-                            }
-                        }
-                    }
-
-                    return entry.Key;
-                }
-            }
-
-            return value;
-        }
-
-        private sealed class TrackingMarker
-        {
+            var english = Catalogues["en-GB"];
+            if (english.ContainsKey(value) || !SourceKeys.TryGetValue(value, out var key)) return value;
+            return SourceKeys.TryGetValue(key, out var original) && english.TryGetValue(original, out var text) && text == key
+                ? original : key;
         }
     }
 }

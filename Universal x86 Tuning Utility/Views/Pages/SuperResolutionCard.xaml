@@ -1,0 +1,155 @@
+<UserControl x:Class="Universal_x86_Tuning_Utility.Views.Pages.SuperResolutionCard"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="clr-namespace:Universal_x86_Tuning_Utility.Services"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+    <ui:CardExpander Icon="{ui:SymbolIcon Image24}" Margin="0,8,0,0">
+        <ui:CardExpander.Header>
+            <DockPanel>
+                <ui:ToggleSwitch DockPanel.Dock="Right" Margin="12,0,9,0" IsChecked="{Binding IsUXTUSREnabled, Mode=TwoWay}"/>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock FontSize="14" FontWeight="Medium" Text="{loc:Localise Key='UXTU Super Resolution'}"/>
+                    <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                               Text="{loc:Localise Key='Press Alt+F in the game to start or stop SR.'}"/>
+                </StackPanel>
+            </DockPanel>
+        </ui:CardExpander.Header>
+        <StackPanel>
+            <StackPanel.Resources>
+                <Style TargetType="CheckBox" BasedOn="{StaticResource DefaultCheckBoxStyle}">
+                    <Setter Property="Margin" Value="0,0,12,0"/>
+                    <Setter Property="Padding" Value="0,4"/>
+                    <Setter Property="VerticalAlignment" Value="Center"/>
+                </Style>
+            </StackPanel.Resources>
+            <UniformGrid Columns="2">
+                <StackPanel Margin="0,6,12,6">
+                    <TextBlock Text="{loc:Localise Key='Resolution Scale'}" FontWeight="DemiBold" Margin="0,0,0,6"/>
+                    <ComboBox SelectedIndex="{Binding ResScaleIndex, Mode=TwoWay}">
+                        <ComboBoxItem Content="{loc:Localise Key='Application Controlled'}"/>
+                        <ComboBoxItem Content="{loc:Localise Key='Ultra Quality (77%)'}"/>
+                        <ComboBoxItem Content="{loc:Localise Key='Quality (67%)'}"/>
+                        <ComboBoxItem Content="{loc:Localise Key='Balanced (59%)'}"/>
+                        <ComboBoxItem Content="{loc:Localise Key='Performance (50%)'}"/>
+                        <ComboBoxItem Content="{loc:Localise Key='Ultra Performance (33%)'}"/>
+                        <ComboBoxItem Content="{loc:Localise Key='Custom resolution'}"/>
+                    </ComboBox>
+                </StackPanel>
+                <StackPanel Margin="0,6,12,6">
+                    <TextBlock Text="{loc:Localise Key='GPU'}" FontWeight="DemiBold" Margin="0,0,0,6"/>
+                    <ComboBox x:Name="Adapters" Loaded="LoadAdapters">
+                        <ComboBoxItem Content="{loc:Localise Key='Automatic'}"/>
+                    </ComboBox>
+                </StackPanel>
+            </UniformGrid>
+            <StackPanel Orientation="Horizontal" Margin="0,4,0,8">
+                <StackPanel.Style>
+                    <Style TargetType="StackPanel">
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding ResScaleIndex}" Value="6">
+                                <Setter Property="Visibility" Value="Visible"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </StackPanel.Style>
+                <ui:NumberBox Width="133" Minimum="320" Maximum="16384" MaxDecimalPlaces="0" Value="{Binding SuperResolution.SourceWidth, Mode=TwoWay}"/>
+                <TextBlock Text="×" VerticalAlignment="Center" Margin="10,0"/>
+                <ui:NumberBox Width="133" Minimum="180" Maximum="16384" MaxDecimalPlaces="0" Value="{Binding SuperResolution.SourceHeight, Mode=TwoWay}"/>
+            </StackPanel>
+            <UniformGrid Columns="2">
+                <StackPanel Margin="0,6,12,6">
+                    <TextBlock Text="{loc:Localise Key='Upscaling'}" FontWeight="DemiBold" Margin="0,0,0,6"/>
+                    <ComboBox x:Name="Model" SelectedIndex="{Binding SuperResolution.ModelIndex, Mode=TwoWay}">
+                        <ComboBoxItem Content="{loc:Localise Key='Quality'}"/>
+                        <ComboBoxItem Content="{loc:Localise Key='Performance'}"/>
+                        <ComboBoxItem Content="{loc:Localise Key='Capture only'}"/>
+                    </ComboBox>
+                </StackPanel>
+                <StackPanel Margin="0,6,12,6">
+                    <TextBlock Text="{loc:Localise Key='Precision'}" FontWeight="DemiBold" Margin="0,0,0,6"/>
+                    <ComboBox SelectedIndex="{Binding SuperResolution.PrecisionIndex, Mode=TwoWay}">
+                        <ComboBoxItem Content="{loc:Localise Key='Automatic'}"/>
+                        <ComboBoxItem Content="FP16"/>
+                        <ComboBoxItem Content="FP32"/>
+                    </ComboBox>
+                </StackPanel>
+            </UniformGrid>
+            <StackPanel>
+                <StackPanel.Style>
+                    <Style TargetType="StackPanel">
+                        <Setter Property="IsEnabled" Value="True"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding SelectedIndex, ElementName=Model}" Value="2">
+                                <Setter Property="IsEnabled" Value="False"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </StackPanel.Style>
+                <TextBlock Margin="0,8,0,6" FontWeight="DemiBold" Text="{loc:Localise Key='Capture Sharpness (%)'}"/>
+                <DockPanel Margin="0,0,12,0">
+                    <ui:NumberBox Width="133" Minimum="0" Maximum="100" MaxDecimalPlaces="0" Value="{Binding Sharp, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                    <Slider Margin="12,0,0,0" Minimum="0" Maximum="100" TickFrequency="1" VerticalAlignment="Center"
+                            IsSnapToTickEnabled="True" Value="{Binding Sharp, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                </DockPanel>
+                <TextBlock Text="{loc:Localise Key='Frame generation'}" FontWeight="DemiBold" Margin="0,8,0,6"/>
+                <UniformGrid Columns="2">
+                    <ComboBox x:Name="Frames" Margin="0,0,12,0" VerticalAlignment="Center" SelectedIndex="{Binding SuperResolution.GeneratedFrameCount, Mode=TwoWay}">
+                        <ComboBoxItem Content="{loc:Localise Key='Off'}"/>
+                        <ComboBoxItem Content="2×"/>
+                        <ComboBoxItem Content="3×"/>
+                        <ComboBoxItem Content="4×"/>
+                        <ComboBoxItem Content="5×"/>
+                        <ComboBoxItem Content="6×"/>
+                        <ComboBoxItem Content="7×"/>
+                        <ComboBoxItem Content="8×"/>
+                    </ComboBox>
+                    <UniformGrid x:Name="FrameOptions" Columns="2">
+                        <UniformGrid.Style>
+                            <Style TargetType="UniformGrid">
+                                <Setter Property="IsEnabled" Value="True"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding SelectedIndex, ElementName=Frames}" Value="0">
+                                        <Setter Property="IsEnabled" Value="False"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </UniformGrid.Style>
+                        <CheckBox IsChecked="{Binding SuperResolution.FixedFrameGeneration, Mode=TwoWay}"
+                                  ToolTip="{loc:Localise Key='Keeps the selected multiplier even if game FPS falls and input delay increases.'}">
+                            <TextBlock TextWrapping="Wrap" Text="{loc:Localise Key='Fixed multiplier'}"/>
+                        </CheckBox>
+                        <CheckBox IsChecked="{Binding SuperResolution.LiteFrameGeneration, Mode=TwoWay}">
+                            <TextBlock TextWrapping="Wrap" Text="{loc:Localise Key='Lightweight frame generation'}"/>
+                        </CheckBox>
+                    </UniformGrid>
+                </UniformGrid>
+            </StackPanel>
+            <UniformGrid Columns="4" Margin="0,8,0,0">
+                <CheckBox>
+                    <CheckBox.Style>
+                        <Style TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
+                            <Setter Property="IsEnabled" Value="False"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsEnabled, ElementName=FrameOptions}" Value="False">
+                                    <Setter Property="IsEnabled" Value="True"/>
+                                    <Setter Property="IsChecked" Value="{Binding IsVSyncEnabled, Mode=TwoWay}"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </CheckBox.Style>
+                    <TextBlock TextWrapping="Wrap" Text="{loc:Localise Key='Enable VSync'}"/>
+                </CheckBox>
+                <CheckBox IsChecked="{Binding IsAutoCapEnabled, Mode=TwoWay}" ToolTip="{loc:Localise Key='Auto recaptures the previous capture window after focus was lost and restored.'}">
+                    <TextBlock TextWrapping="Wrap" Text="{loc:Localise Key='Auto Recapture'}"/>
+                </CheckBox>
+                <CheckBox IsChecked="{Binding SuperResolution.StretchToFill, Mode=TwoWay}">
+                    <TextBlock TextWrapping="Wrap" Text="{loc:Localise Key='Stretch to fill'}"/>
+                </CheckBox>
+                <CheckBox IsChecked="{Binding SuperResolution.IncludeInScreenshots, Mode=TwoWay}">
+                    <TextBlock TextWrapping="Wrap" Text="{loc:Localise Key='Include in screenshots'}"/>
+                </CheckBox>
+            </UniformGrid>
+        </StackPanel>
+    </ui:CardExpander>
+</UserControl>

@@ -1,4 +1,5 @@
 using System;
+using System.Net.Http;
 using System.Threading.Tasks;
 using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -13,19 +14,37 @@ public partial class SettingsViewModel : PageViewModel
     private readonly ISettingsActionsService _actions;
     private readonly IUserInteractionService _interaction;
     private bool _loading = true;
+    private int _updateCheck;
     [ObservableProperty] private bool _startOnBoot;
-    [ObservableProperty] private bool _startMinimized;
-    [ObservableProperty] private bool _minimizeOnClose;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StartMinimised), nameof(StartMaximised))]
+    private WindowState _startupWindowState;
+    [ObservableProperty] private bool _openGamesOnStartup;
+    [ObservableProperty] private bool _minimiseOnClose;
     [ObservableProperty] private bool _applyOnStart;
     [ObservableProperty] private bool _autoReapply;
-    [ObservableProperty] private double _reapplyInterval = 1;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ReapplyUnit))] private double _reapplyInterval = 1;
+    public string ReapplyUnit => ReapplyInterval == 1 ? "second" : "seconds";
     [ObservableProperty] private bool _checkUpdates;
     [ObservableProperty] private bool _startAdaptive;
     [ObservableProperty] private bool _trackGames;
     [ObservableProperty] private string _updateMessage = "";
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(CheckUpdateCommand))] private bool _canCheckForUpdates = true;
     [ObservableProperty] private Visibility _downloadVisibility = Visibility.Collapsed;
     [ObservableProperty] private Wpf.Ui.Appearance.ApplicationTheme _currentTheme;
-    public string AppVersion => $"Universal x86 Tuning Utility - {System.Reflection.Assembly.GetExecutingAssembly().GetName().Version}";
+    public string AppVersion => $"Universal x86 Tuning Utility - {App.version}";
+
+    public bool StartMinimised
+    {
+        get => StartupWindowState == WindowState.Minimized;
+        set => StartupWindowState = value ? WindowState.Minimized : WindowState.Normal;
+    }
+
+    public bool StartMaximised
+    {
+        get => StartupWindowState == WindowState.Maximized;
+        set => StartupWindowState = value ? WindowState.Maximized : WindowState.Normal;
+    }
 
     public SettingsViewModel(ISettingsActionsService actions, IUserInteractionService interaction)
     {
@@ -37,8 +56,9 @@ public partial class SettingsViewModel : PageViewModel
     {
         _loading = true;
         StartOnBoot = Settings.Default.StartOnBoot;
-        StartMinimized = Settings.Default.StartMini;
-        MinimizeOnClose = Settings.Default.MinimizeClose;
+        StartupWindowState = Settings.Default.StartupWindowState;
+        OpenGamesOnStartup = Settings.Default.OpenGamesOnStartup;
+        MinimiseOnClose = Settings.Default.MinimizeClose;
         ApplyOnStart = Settings.Default.ApplyOnStart;
         AutoReapply = Settings.Default.AutoReapply;
         ReapplyInterval = Math.Clamp(Settings.Default.AutoReapplyTime, 1, 90);
@@ -62,8 +82,16 @@ public partial class SettingsViewModel : PageViewModel
             _interaction.ShowError(error.Message);
         }
     }
-    partial void OnStartMinimizedChanged(bool value) => Save();
-    partial void OnMinimizeOnCloseChanged(bool value) => Save();
+
+    partial void OnStartupWindowStateChanged(WindowState value)
+    {
+        if (_loading) return;
+        Settings.Default.StartupWindowState = value;
+        Settings.Default.Save();
+    }
+
+    partial void OnOpenGamesOnStartupChanged(bool value) => Save();
+    partial void OnMinimiseOnCloseChanged(bool value) => Save();
     partial void OnApplyOnStartChanged(bool value) => Save();
     partial void OnAutoReapplyChanged(bool value) => Save();
     partial void OnReapplyIntervalChanged(double value) => Save();
@@ -75,8 +103,8 @@ public partial class SettingsViewModel : PageViewModel
     {
         if (_loading) return;
         Settings.Default.StartOnBoot = StartOnBoot;
-        Settings.Default.StartMini = StartMinimized;
-        Settings.Default.MinimizeClose = MinimizeOnClose;
+        Settings.Default.OpenGamesOnStartup = OpenGamesOnStartup;
+        Settings.Default.MinimizeClose = MinimiseOnClose;
         Settings.Default.ApplyOnStart = ApplyOnStart;
         Settings.Default.AutoReapply = AutoReapply;
         Settings.Default.AutoReapplyTime = (int)Math.Clamp(ReapplyInterval, 1, 90);
@@ -86,13 +114,18 @@ public partial class SettingsViewModel : PageViewModel
         Settings.Default.Save();
     }
 
-    [RelayCommand] private Task CheckUpdateAsync() => CheckForUpdatesAsync(true);
+    [RelayCommand(CanExecute = nameof(CanCheckForUpdates))]
+    private Task CheckUpdateAsync() => CheckForUpdatesAsync(true);
+
     private Task CheckForUpdatesAsync(bool userCheck) => RunCommandAsync(async () =>
     {
+        int check = ++_updateCheck;
+        DownloadVisibility = Visibility.Collapsed;
+        UpdateMessage = "";
         try
         {
             var version = await _actions.CheckUpdateAsync();
-            DownloadVisibility = Visibility.Collapsed;
+            if (check != _updateCheck) return;
             if (version != null)
             {
                 UpdateMessage = "An update for Universal x86 Tuning Utility has been found!";
@@ -102,7 +135,9 @@ public partial class SettingsViewModel : PageViewModel
         }
         catch (Exception error)
         {
-            if (userCheck) UpdateMessage = error.Message;
+            if (userCheck && check == _updateCheck)
+                UpdateMessage = error is HttpRequestException { HttpRequestError: HttpRequestError.NameResolutionError or HttpRequestError.ConnectionError }
+                    ? "No internet connection!" : "Unable to check for updates. Please try again later.";
             Serilog.Log.Error(error, "Failed to check for updates");
         }
     });
@@ -110,10 +145,26 @@ public partial class SettingsViewModel : PageViewModel
     [RelayCommand]
     private Task DownloadUpdateAsync() => RunCommandAsync(async () =>
     {
+        ++_updateCheck;
+        CanCheckForUpdates = false;
         UpdateMessage = "Universal x86 Tuning Utility will close and the installer will open when the download is complete";
-        await _actions.DownloadUpdateAsync();
+        try
+        {
+            if (await _actions.DownloadUpdateAsync()) return;
+            DownloadVisibility = Visibility.Collapsed;
+            UpdateMessage = "Universal x86 Tuning Utility is up to date!";
+        }
+        catch (Exception error)
+        {
+            UpdateMessage = "The update could not be downloaded or started. Please try again.";
+            Serilog.Log.Error(error, "Failed to download or start the update");
+        }
+        finally
+        {
+            CanCheckForUpdates = true;
+        }
     });
-    [RelayCommand] private void StartStressTest() => _actions.StartStressTest();
+
     [RelayCommand]
     private void ChangeTheme(string parameter)
     {

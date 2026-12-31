@@ -37,7 +37,11 @@ internal static class Program
             }
             catch (WaitHandleCannotBeOpenedException)
             {
-                MessageBox.Show("Another UXTU instance is busy.");
+                string language;
+                try { language = Properties.Settings.Default.Language; }
+                catch (System.Configuration.ConfigurationErrorsException) { language = Thread.CurrentThread.CurrentUICulture.Name; }
+                LocalizationService.SetCulture(language, false);
+                MessageBox.Show(LocalizationService.Get("UXTU is busy. Try again shortly."));
                 return 1;
             }
         }

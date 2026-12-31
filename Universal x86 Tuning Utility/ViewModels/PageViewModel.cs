@@ -19,15 +19,21 @@ public abstract class PageViewModel : ObservableObject, IDisposable
     protected bool IsActive { get; private set; }
     protected bool IsDisposed => _disposed;
 
+    internal Task EnsureInitialisedAsync()
+    {
+        if (_disposed) return Task.CompletedTask;
+        ActiveModels.Add(this);
+        return _initialization ??= InitializeAsync();
+    }
+
     public async Task ActivateAsync()
     {
         if (_disposed) return;
-        ActiveModels.Add(this);
         var activation = ++_activation;
         IsActive = true;
         try
         {
-            await (_initialization ??= InitializeAsync());
+            await EnsureInitialisedAsync();
             if (IsActive && !_disposed && activation == _activation) OnActivated();
         }
         catch (Exception error)

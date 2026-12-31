@@ -48,6 +48,9 @@
             <Setter Property="FontSize" Value="{Binding LegendFontSize}" />
             <Setter Property="FontWeight" Value="Bold" />
             <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="HorizontalAlignment" Value="Left" />
+            <Setter Property="MaxWidth" Value="130" />
+            <Setter Property="TextWrapping" Value="Wrap" />
         </Style>
 
     </Window.Resources>
@@ -76,7 +79,7 @@
                     <RowDefinition Height="10" />
                     <RowDefinition Height="118" />
                 </Grid.RowDefinitions>
-<Border Grid.Row="0"
+                <Border Grid.Row="0"
                         Grid.Column="0"
                         Style="{StaticResource PanelStyle}"
                         Padding="22,16,22,14"
@@ -92,7 +95,7 @@
                             <RowDefinition Height="36" />
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
-<Grid Grid.Row="0"
+                        <Grid Grid.Row="0"
                               Visibility="{Binding FpsBlockVisibility}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
@@ -116,7 +119,7 @@
                                        Foreground="{Binding PrimaryTextBrush}"
                                        VerticalAlignment="Center" />
                         </Grid>
-<Grid Grid.Row="1"
+                        <Grid Grid.Row="1"
                               Visibility="{Binding LowFpsBlockVisibility}"
                               Margin="0,0,0,6">
 
@@ -157,7 +160,7 @@
 
                         <Border Grid.Row="2"
                                 Background="{Binding SeparatorBrush}" />
-<Grid Grid.Row="3"
+                        <Grid Grid.Row="3"
                               Margin="0,8,0,8"
                               Visibility="{Binding FrameTimeStatsVisibility}">
 
@@ -172,10 +175,9 @@
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
 
-                            <TextBlock Grid.Row="0"
-                                       Grid.Column="0"
-                                       Text="Frametime"
-                                       Style="{StaticResource LabelText}" />
+                            <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
+                                <TextBlock Text="Frametime" Style="{StaticResource LabelText}" />
+                            </Viewbox>
 
                             <TextBlock Grid.Row="0"
                                        Grid.Column="1"
@@ -211,29 +213,43 @@
 
                         <Border Grid.Row="4"
                                 Background="{Binding SeparatorBrush}" />
-<Grid Grid.Row="5"
-                              Visibility="{Binding ApiBlockVisibility}">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="150" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
+                        <Grid Grid.Row="5" Visibility="{Binding ApiBlockVisibility}">
+                            <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left">
+                                <TextBlock Text="{Binding ScalingRate}" Style="{StaticResource ValueText}" />
+                            </Viewbox>
+                            <Grid>
+                                <Grid.Style>
+                                    <Style TargetType="Grid">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding ScalingRate}" Value="{x:Null}">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Grid.Style>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="150" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
 
-                            <TextBlock Grid.Column="0"
-                                       Text="API"
-                                       Style="{StaticResource LabelText}" />
+                                <TextBlock Grid.Column="0"
+                                           Text="API"
+                                           Style="{StaticResource LabelText}" />
 
-                            <TextBlock Grid.Column="1"
-                                       Text="{Binding GraphicsApi}"
-                                       Style="{StaticResource ValueText}"
-                                       HorizontalAlignment="Right"
-                                       TextAlignment="Right" />
+                                <TextBlock Grid.Column="1"
+                                           Text="{Binding GraphicsApi}"
+                                           Style="{StaticResource ValueText}"
+                                           HorizontalAlignment="Right"
+                                           TextAlignment="Right" />
+                            </Grid>
                         </Grid>
                     </Grid>
                 </Border>
-<Border Grid.Row="2"
+                <Border Grid.Row="2"
                         Grid.Column="0"
                         Style="{StaticResource PanelStyle}"
-                        Padding="14,10,22,10"
+                        Padding="14,10"
                         Visibility="{Binding BatteryTileVisibility}">
 
                     <Grid>
@@ -241,7 +257,7 @@
                             <ColumnDefinition Width="78" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
-<Grid Grid.Column="0"
+                        <Grid Grid.Column="0"
                               Width="72"
                               Height="72"
                               HorizontalAlignment="Left"
@@ -278,60 +294,33 @@
                                 </Viewbox>
                             </StackPanel>
                         </Grid>
-<Grid Grid.Column="1"
-                              VerticalAlignment="Center"
-                              Margin="18,0,0,0">
-
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="28" />
-                                <RowDefinition Height="28" />
-                                <RowDefinition Height="28" />
-                            </Grid.RowDefinitions>
-
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="86" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-
-                            <TextBlock Grid.Row="0"
-                                       Grid.Column="0"
-                                       Text="Status"
-                                       Style="{StaticResource LabelText}" />
-
-                            <TextBlock Grid.Row="0"
-                                       Grid.Column="1"
-                                       Text="{Binding BatteryStatusText}"
-                                       Style="{StaticResource ValueText}"
-                                       HorizontalAlignment="Right"
-                                       TextAlignment="Right" />
-
-                            <TextBlock Grid.Row="1"
-                                       Grid.Column="0"
-                                       Text="Time"
-                                       Style="{StaticResource LabelText}" />
-
-                            <TextBlock Grid.Row="1"
-                                       Grid.Column="1"
-                                       Text="{Binding BatteryTimeRemainingText}"
-                                       Style="{StaticResource ValueText}"
-                                       HorizontalAlignment="Right"
-                                       TextAlignment="Right" />
-
-                            <TextBlock Grid.Row="2"
-                                       Grid.Column="0"
-                                       Text="Power"
-                                       Style="{StaticResource LabelText}" />
-
-                            <TextBlock Grid.Row="2"
-                                       Grid.Column="1"
-                                       Text="{Binding BatteryPowerText}"
-                                       Style="{StaticResource ValueText}"
-                                       HorizontalAlignment="Right"
-                                       TextAlignment="Right" />
-                        </Grid>
+                        <Viewbox Grid.Column="1" StretchDirection="DownOnly" Margin="12,0,0,0">
+                            <Grid MinWidth="185">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" MinHeight="28" />
+                                    <RowDefinition Height="28" />
+                                    <RowDefinition Height="28" />
+                                </Grid.RowDefinitions>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="8" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Status" Style="{StaticResource LabelText}" />
+                                <TextBlock Grid.Column="2" Text="{Binding BatteryStatusText}"
+                                           Style="{StaticResource ValueText}" TextAlignment="Right"
+                                           HorizontalAlignment="Right" MaxWidth="156" TextWrapping="Wrap" />
+                                <TextBlock Grid.Row="1" Text="Time" Style="{StaticResource LabelText}" />
+                                <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding BatteryTimeRemainingText}"
+                                           Style="{StaticResource ValueText}" TextAlignment="Right" />
+                                <TextBlock Grid.Row="2" Text="Power" Style="{StaticResource LabelText}" />
+                                <TextBlock Grid.Row="2" Grid.Column="2" Text="{Binding BatteryPowerText}"
+                                           Style="{StaticResource ValueText}" TextAlignment="Right" />
+                            </Grid>
+                        </Viewbox>
                     </Grid>
                 </Border>
-<Grid Grid.Row="0"
+                <Grid Grid.Row="0"
                       Grid.Column="2">
 
                     <Grid.RowDefinitions>
@@ -341,7 +330,7 @@
                         <RowDefinition Height="10" />
                         <RowDefinition Height="147" />
                     </Grid.RowDefinitions>
-<Border Grid.Row="0"
+                    <Border Grid.Row="0"
                             Style="{StaticResource PanelStyle}"
                             Visibility="{Binding GpuRowVisibility}">
 
@@ -372,25 +361,26 @@
                                        VerticalAlignment="Center" />
 
                             <TextBlock Grid.Column="2"
-                                       Text="{Binding GpuTemperature, StringFormat={}{0}°C}"
+                                       Text="{Binding GpuTemperature, TargetNullValue=—, StringFormat={}{0}°C}"
                                        Style="{StaticResource ValueText}" />
 
                             <TextBlock Grid.Column="3"
-                                       Text="{Binding GpuUsage, StringFormat={}{0}%}"
+                                       Text="{Binding GpuUsage, TargetNullValue=—, StringFormat={}{0}%}"
                                        Style="{StaticResource ValueText}" />
 
                             <TextBlock Grid.Column="4"
-                                       Text="{Binding GpuPowerWatts, TargetNullValue=—, StringFormat={}{0}W}"
+                                       Text="{Binding GpuPowerWatts, TargetNullValue=—, StringFormat={}{0} W}"
                                        Style="{StaticResource ValueText}" />
 
                             <TextBlock Grid.Column="5"
-                                       Text="{Binding GpuClockMhz, StringFormat={}{0} MHz}"
+                                       Text="{Binding GpuClockMhz, TargetNullValue=—, StringFormat={}{0} MHz}"
                                        Style="{StaticResource ValueText}" />
 
-                            <TextBlock Grid.Column="6"
-                                       Text="{Binding GpuMemoryText}"
-                                       Style="{StaticResource ValueText}" />
-<Border Grid.Column="8"
+                            <Viewbox Grid.Column="6" Grid.ColumnSpan="2" Margin="0,0,8,0"
+                                     StretchDirection="DownOnly" HorizontalAlignment="Left">
+                                <TextBlock Text="{Binding GpuMemoryText}" Style="{StaticResource ValueText}" />
+                            </Viewbox>
+                            <Border Grid.Column="8"
                                     Width="{Binding MemoryBarWidth}"
                                     Height="{Binding MemoryBarHeight}"
                                     Background="{Binding MemoryBarBackgroundBrush}"
@@ -411,7 +401,7 @@
                             </Border>
                         </Grid>
                     </Border>
-<Border Grid.Row="2"
+                    <Border Grid.Row="2"
                             Style="{StaticResource PanelStyle}"
                             Visibility="{Binding CpuRowVisibility}">
 
@@ -442,25 +432,26 @@
                                        VerticalAlignment="Center" />
 
                             <TextBlock Grid.Column="2"
-                                       Text="{Binding CpuTemperature, StringFormat={}{0}°C}"
+                                       Text="{Binding CpuTemperature, TargetNullValue=—, StringFormat={}{0}°C}"
                                        Style="{StaticResource ValueText}" />
 
                             <TextBlock Grid.Column="3"
-                                       Text="{Binding CpuUsage, StringFormat={}{0}%}"
+                                       Text="{Binding CpuUsage, TargetNullValue=—, StringFormat={}{0}%}"
                                        Style="{StaticResource ValueText}" />
 
                             <TextBlock Grid.Column="4"
-                                       Text="{Binding CpuPowerWatts, StringFormat={}{0} W}"
+                                       Text="{Binding CpuPowerWatts, TargetNullValue=—, StringFormat={}{0} W}"
                                        Style="{StaticResource ValueText}" />
 
                             <TextBlock Grid.Column="5"
-                                       Text="{Binding CpuClockMhz, StringFormat={}{0} MHz}"
+                                       Text="{Binding CpuClockMhz, TargetNullValue=—, StringFormat={}{0} MHz}"
                                        Style="{StaticResource ValueText}" />
 
-                            <TextBlock Grid.Column="6"
-                                       Text="{Binding SystemMemoryText}"
-                                       Style="{StaticResource ValueText}" />
-<Border Grid.Column="8"
+                            <Viewbox Grid.Column="6" Grid.ColumnSpan="2" Margin="0,0,8,0"
+                                     StretchDirection="DownOnly" HorizontalAlignment="Left">
+                                <TextBlock Text="{Binding SystemMemoryText}" Style="{StaticResource ValueText}" />
+                            </Viewbox>
+                            <Border Grid.Column="8"
                                     Width="{Binding MemoryBarWidth}"
                                     Height="{Binding MemoryBarHeight}"
                                     Background="{Binding MemoryBarBackgroundBrush}"
@@ -481,7 +472,7 @@
                             </Border>
                         </Grid>
                     </Border>
-<Grid Grid.Row="4"
+                    <Grid Grid.Row="4"
                           Visibility="{Binding BottomGraphsVisibility}">
 
                         <Grid.ColumnDefinitions>
@@ -489,7 +480,7 @@
                             <ColumnDefinition Width="10" />
                             <ColumnDefinition Width="1*" />
                         </Grid.ColumnDefinitions>
-<Border Grid.Column="0"
+                        <Border Grid.Column="0"
                                 Style="{StaticResource PanelStyle}"
                                 Padding="18,12,14,10"
                                 Visibility="{Binding FrameTimeGraphVisibility}">
@@ -510,7 +501,7 @@
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="38" />
                                         <ColumnDefinition Width="{Binding GraphColumnWidth}" />
-                                        <ColumnDefinition Width="118" />
+                                        <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
 
                                     <Grid Grid.Column="0"
@@ -579,26 +570,21 @@
                                                   Visibility="{Binding ZeroPointOnePercentFrameTimeLineVisibility}" />
                                     </Canvas>
 
-                                    <StackPanel Grid.Column="2"
-                                                VerticalAlignment="Center"
-                                                Margin="24,0,0,0">
-
-                                        <TextBlock Text="─ Frametime"
-                                                   Foreground="{Binding FrameTimeBrush}"
-                                                   Style="{StaticResource GraphLegendText}" />
-
-                                        <TextBlock Text="─ 1% ms"
-                                                   Foreground="{Binding OnePercentBrush}"
-                                                   Style="{StaticResource GraphLegendText}" />
-
-                                        <TextBlock Text="─ 0.1% ms"
-                                                   Foreground="{Binding ZeroPointOnePercentBrush}"
-                                                   Style="{StaticResource GraphLegendText}" />
-                                    </StackPanel>
+                                    <Viewbox Grid.Column="2" Margin="12,0,0,0"
+                                             StretchDirection="DownOnly" HorizontalAlignment="Left">
+                                        <StackPanel>
+                                            <TextBlock Text="─ Frametime" Foreground="{Binding FrameTimeBrush}"
+                                                       Style="{StaticResource GraphLegendText}" />
+                                            <TextBlock Text="─ 1% ms" Foreground="{Binding OnePercentBrush}"
+                                                       Style="{StaticResource GraphLegendText}" />
+                                            <TextBlock Text="─ 0.1% ms" Foreground="{Binding ZeroPointOnePercentBrush}"
+                                                       Style="{StaticResource GraphLegendText}" />
+                                        </StackPanel>
+                                    </Viewbox>
                                 </Grid>
                             </Grid>
                         </Border>
-<Border Grid.Column="2"
+                        <Border Grid.Column="2"
                                 Style="{StaticResource PanelStyle}"
                                 Padding="18,12,14,10"
                                 Visibility="{Binding PowerGraphVisibility}">
@@ -619,7 +605,7 @@
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="44" />
                                         <ColumnDefinition Width="{Binding GraphColumnWidth}" />
-                                        <ColumnDefinition Width="122" />
+                                        <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
 
                                     <Grid Grid.Column="0"
@@ -682,18 +668,17 @@
                                                   Visibility="{Binding CpuPowerLineVisibility}" />
                                     </Canvas>
 
-                                    <StackPanel Grid.Column="2"
-                                                VerticalAlignment="Center"
-                                                Margin="24,0,0,0">
-
-                                        <TextBlock Text="─ GPU Power"
-                                                   Foreground="{Binding GpuBrush}"
-                                                   Style="{StaticResource GraphLegendText}" />
-
-                                        <TextBlock Text="─ CPU Power"
-                                                   Foreground="{Binding CpuBrush}"
-                                                   Style="{StaticResource GraphLegendText}" />
-                                    </StackPanel>
+                                    <Viewbox Grid.Column="2" Margin="12,0,0,0"
+                                             StretchDirection="DownOnly" HorizontalAlignment="Left">
+                                        <StackPanel>
+                                            <TextBlock Text="─ GPU Power" Foreground="{Binding GpuBrush}"
+                                                       Visibility="{Binding GpuPowerLineVisibility}"
+                                                       Style="{StaticResource GraphLegendText}" />
+                                            <TextBlock Text="─ CPU Power" Foreground="{Binding CpuBrush}"
+                                                       Visibility="{Binding CpuPowerLineVisibility}"
+                                                       Style="{StaticResource GraphLegendText}" />
+                                        </StackPanel>
+                                    </Viewbox>
                                 </Grid>
                             </Grid>
                         </Border>

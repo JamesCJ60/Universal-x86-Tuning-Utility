@@ -30,6 +30,12 @@ public partial class SystemInformationState : ObservableObject
     private string _codenameText = "";
 
     [ObservableProperty]
+    private string _smuFirmware = "";
+
+    [ObservableProperty]
+    private Visibility _smuFirmwareVisibility = Visibility.Collapsed;
+
+    [ObservableProperty]
     private Visibility _codenameVisibility = Visibility.Visible;
 
     [ObservableProperty]
@@ -55,9 +61,6 @@ public partial class SystemInformationState : ObservableObject
 
     [ObservableProperty]
     private string _instructionsText = "";
-
-    [ObservableProperty]
-    private Thickness _rAMMargin = new(0, 9, 15, 0);
 
     [ObservableProperty]
     private Visibility _rAMVisibility = Visibility.Visible;

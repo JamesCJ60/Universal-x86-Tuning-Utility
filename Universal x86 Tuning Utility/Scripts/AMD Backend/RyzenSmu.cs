@@ -12,7 +12,6 @@ using System.Security.Principal;
 using System.Text;
 using System.Threading;
 using System.Windows;
-using Universal_x86_Tuning_Utility.Properties;
 using Universal_x86_Tuning_Utility.Scripts;
 using Universal_x86_Tuning_Utility.Scripts.AMD_Backend;
 using Universal_x86_Tuning_Utility.Scripts.GPUs.AMD;
@@ -30,14 +29,18 @@ namespace RyzenSmu
     {
         public static void setAddresses()
         {
+            SMUCommands.UseHsmp = false;
+            SMUCommands.commands = new();
+            if (!Family.UsesSmu) return;
+
             RyzenSmu.Smu.SMU_PCI_ADDR = 0x00000000;
             RyzenSmu.Smu.SMU_OFFSET_ADDR = 0xB8;
             RyzenSmu.Smu.SMU_OFFSET_DATA = 0xBC;
             RyzenSmu.Smu.HSMP_ADDR_MSG = 0;
             RyzenSmu.Smu.HSMP_ADDR_RSP = 0;
             RyzenSmu.Smu.HSMP_ADDR_ARG = 0;
-            SMUCommands.UseHsmp = false;
 
+            if (Family.IsSmu8) Smu8();
             if (Family.FAM == Family.RyzenFamily.SummitRidge || Family.FAM == Family.RyzenFamily.PinnacleRidge) Socket_AM4_V1();
             if (Family.FAM == Family.RyzenFamily.RavenRidge || Family.FAM == Family.RyzenFamily.Picasso || Family.FAM == Family.RyzenFamily.Dali || Family.FAM == Family.RyzenFamily.Pollock || Family.FAM == Family.RyzenFamily.FireFlight) Socket_FT5_FP5_AM4();
             if (Family.FAM == Family.RyzenFamily.Matisse || Family.FAM == Family.RyzenFamily.Vermeer) Socket_AM4_V2();
@@ -47,6 +50,28 @@ namespace RyzenSmu
             if (Family.FAM == Family.RyzenFamily.Raphael || Family.FAM == Family.RyzenFamily.DragonRange || Family.FAM == Family.RyzenFamily.GraniteRidge || Family.FAM == Family.RyzenFamily.FireRange) Socket_AM5_V1();
             if (Family.FAM == Family.RyzenFamily.Medusa1 || Family.FAM == Family.RyzenFamily.OlympicRidge || Family.FAM == Family.RyzenFamily.Medusa2) Socket_FP10_AM5();
 
+        }
+
+        private static void Smu8()
+        {
+            Smu.MP1_ADDR_MSG = 0x13000000;
+            Smu.MP1_ADDR_RSP = 0x13000010;
+            Smu.MP1_ADDR_ARG = 0x13000020;
+            Smu.PSMU_ADDR_MSG = 0xFFF00724;
+            Smu.PSMU_ADDR_RSP = 0xFFF00764;
+            Smu.PSMU_ADDR_ARG = 0xFFF007A4;
+            SMUCommands.commands = new()
+                {
+                    ("stapm-limit", true, 0x6C),
+                    ("stapm-time", true, 0x6C),
+                    ("fast-limit", true, 0x69),
+                    ("slow-limit", true, 0x6A),
+                    ("tctl-temp", true, 0x7C),
+                    ("set-coall", true, 0x80),
+                    ("set-cogfx", true, 0x3B),
+                    ("power-saving", true, 0x62),
+                    ("max-performance", true, 0x61)
+                };
         }
 
         private static void Socket_FT5_FP5_AM4()
@@ -636,10 +661,16 @@ namespace RyzenSmu
         public static Smu RyzenAccess = new Smu();
         public static bool UseHsmp { get; set; }
 
-        internal static bool Supports(string commandName) => _commandIndex.ContainsKey(commandName);
+        internal static bool Supports(string commandName) => Family.UsesSmu && _commandIndex.ContainsKey(commandName);
 
-        public static bool applySettings(string commandName, uint value)
+        public static bool applySettings(string commandName, uint value, uint stapmTime = 0)
         {
+            if (Family.IsSmu8)
+            {
+                if (!Supports(commandName) || !Smu8Commands.TryPrepare(commandName, value, stapmTime, out var arguments))
+                    return false;
+                return Execute(commandName, arguments);
+            }
             if (RyzenManualTuning.IsManualCommand(commandName) &&
                 !RyzenManualTuning.IsValidCommand(Family.FAM, commandName, value))
                 throw new ArgumentException("Invalid manual Ryzen tuning value for this processor.");
@@ -660,7 +691,7 @@ namespace RyzenSmu
 
         private static bool Execute(string commandName, uint[] args)
         {
-            if (string.IsNullOrWhiteSpace(commandName) ||
+            if (!Family.UsesSmu || string.IsNullOrWhiteSpace(commandName) ||
                 !_commandIndex.TryGetValue(commandName, out (bool IsMp1, uint Address)[]? matchingCommands) ||
                 matchingCommands.Length == 0)
                 return false;
@@ -717,22 +748,25 @@ namespace RyzenSmu
 
         public bool EnsureInitialised()
         {
+            if (!Family.UsesSmu) return false;
             lock (initializationLock)
             {
                 if (pawnIo?.IsLoaded == true && ryzenSMU != null)
                     return true;
 
-                string modulePath = Path.Combine(
-                    Settings.Default.Path,
-                    "Assets",
-                    "AMD",
-                    "PawnIO",
-                    "RyzenSMU.bin");
+                string modulePath = Path.Combine(AppContext.BaseDirectory, "Assets", "AMD", "PawnIO", "RyzenSMU.bin");
 
                 pawnIo = AMDPawnIo.LoadModuleFromFile(modulePath);
 
                 if (!pawnIo.IsLoaded)
                     return false;
+
+                if (Family.IsSmu8 && !PreZenSmu.MatchesProcessor(pawnIo))
+                {
+                    pawnIo.Close();
+                    pawnIo = null;
+                    return false;
+                }
 
                 ryzenSMU = new RyzenSMU(pawnIo);
                 ryzenSMU.Open();
@@ -983,7 +1017,24 @@ namespace RyzenSmu
 
             try
             {
-                var status = ExecuteMailboxFlow(mailbox, message, ref args);
+                Status status;
+                if (Family.IsSmu8 && mailbox.SMU_ADDR_MSG == 0x13000000 && message == 0x80)
+                {
+                    if (args.Length == 0 || !Smu8Margin.TryDecode(args[0], out int offset))
+                        return Status.FAILED;
+                    var high = new uint[6];
+                    status = ExecuteMailboxFlow(mailbox, 0x7D, ref high);
+                    if (status == Status.OK)
+                        status = Smu8Margin.TryBuildCpu(offset, high, out var curve)
+                            ? ExecuteMailboxFlow(mailbox, message, ref curve)
+                            : Status.FAILED;
+                }
+                else
+                {
+                    status = ExecuteMailboxFlow(mailbox, message, ref args);
+                    if (Family.IsSmu8 && message == 0x3B && status == Status.UNKNOWN_CMD)
+                        status = ExecuteMailboxFlow(mailbox, 0x3A, ref args);
+                }
                 RememberDebug(mailbox, message, status);
                 return status;
             }
@@ -1005,7 +1056,7 @@ namespace RyzenSmu
         private Status ExecuteMailboxFlow(Mailbox mb, uint msg, ref uint[] args)
         {
             // Ensure the mailbox is idle before starting
-            if (!WaitForResponse(mb.SMU_ADDR_RSP, out _))
+            if (!WaitForResponse(mb.SMU_ADDR_RSP, out uint previous) || Family.IsSmu8 && previous > byte.MaxValue)
                 return Status.FAILED;
 
             // Clear response register
@@ -1014,7 +1065,10 @@ namespace RyzenSmu
 
             // Write input arguments
             if (!WriteArguments(mb, args))
+            {
+                if (Family.IsSmu8) Write32(mb.SMU_ADDR_RSP, previous);
                 return Status.FAILED;
+            }
 
             // Send command
             if (!Write32(mb.SMU_ADDR_MSG, msg))
@@ -1106,8 +1160,8 @@ namespace RyzenSmu
             long[] inBuf = { unchecked((long)reg) };
             long[] outBuf = new long[1];
 
-            int hr = _pawnIo.ExecuteHr(IOCTL_READ_SMU_REGISTER, inBuf, 1, outBuf, 1, out _);
-            if (hr != 0)
+            int hr = _pawnIo.ExecuteHr(IOCTL_READ_SMU_REGISTER, inBuf, 1, outBuf, 1, out uint count);
+            if (hr != 0 || count != 1 || outBuf[0] is < 0 or > uint.MaxValue)
                 return false;
 
             value = unchecked((uint)outBuf[0]);

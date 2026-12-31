@@ -13,11 +13,13 @@ namespace Universal_x86_Tuning_Utility.Views.Windows
 {
     public partial class InstallpawnIo : FluentWindow
     {
+        private const int RebootRequired = 3010;
+        private const int RebootInitiated = 1641;
         private const string PawnIoInstallerUrl = "https://github.com/namazso/PawnIO.Setup/releases/latest/download/PawnIO_setup.exe";
 
         private readonly string _installerPath = Path.Combine(
             Path.GetTempPath(),
-            "Universal_x86_Tuning_Utility",
+            $"UXTU-PawnIO-{Guid.NewGuid():N}",
             "PawnIO_setup.exe");
 
         private readonly DispatcherTimer _progressBarTimer = new()
@@ -26,10 +28,12 @@ namespace Universal_x86_Tuning_Utility.Views.Windows
         };
 
         private bool _installFinished;
+        private readonly ControllerNavigation _controller;
 
         public InstallpawnIo()
         {
             InitializeComponent();
+            _controller = new ControllerNavigation(this);
 
             ToggleButton.Content = LocalizationService.Get("Install Driver");
             CloseButton.Content = LocalizationService.Get("Cancel");
@@ -37,6 +41,7 @@ namespace Universal_x86_Tuning_Utility.Views.Windows
 
         protected override void OnClosed(EventArgs e)
         {
+            _controller.Dispose();
             _progressBarTimer.Stop();
             _progressBarTimer.Tick -= ProgressBarTimer_Tick;
 
@@ -87,28 +92,40 @@ namespace Universal_x86_Tuning_Utility.Views.Windows
 
                 _installFinished = true;
 
-                if (exitCode == 0)
-                {
-                    FinishProgress(LocalizationService.Get(
-                        "PawnIO driver installation completed successfully.\n\n" +
-                        "You may need to restart the application, or Windows, before all hardware sensors and controls become available."));
-                }
-                else
-                {
-                    FinishProgress(LocalizationService.Format(
-                        "PawnIO installer exited with code {0}.\n\nThe driver may not have installed correctly. Please try again, or run the installer manually as administrator.", exitCode));
-                }
+                var status = await Task.Run(PawnIoDetectionService.GetStatus);
+                Serilog.Log.Information("PawnIO installer exit code {ExitCode}, device status {Status}", exitCode, status);
+                FinishProgress(GetInstallationMessage(exitCode, status));
+                if (status == PawnIoDetectionResult.NotFound && exitCode is not (RebootRequired or RebootInitiated))
+                    ToggleButton.Visibility = Visibility.Visible;
             }
             catch (Exception ex)
             {
                 _installFinished = true;
-
+                Serilog.Log.Error(ex, "PawnIO installation failed");
                 FinishProgress(LocalizationService.Format("PawnIO driver installation failed.\n\n{0}", ex.Message));
+                ToggleButton.Visibility = Visibility.Visible;
             }
             finally
             {
                 DeletePawnIoInstaller();
             }
+        }
+
+        private static string GetInstallationMessage(int exitCode, PawnIoDetectionResult status)
+        {
+            if (exitCode is RebootRequired or RebootInitiated)
+                return LocalizationService.Get("PawnIO was installed successfully. Restart Windows to complete the installation.");
+
+            if (exitCode != 0)
+                return LocalizationService.Format(
+                    "PawnIO installer exited with code {0}.\n\nThe driver may not have installed correctly. Please try again, or run the installer manually as administrator.", exitCode);
+
+            if (status != PawnIoDetectionResult.Available)
+                return LocalizationService.Get("PawnIO setup finished, but the driver is unavailable. Restart Windows. If the problem persists, check PawnIO in Device Manager.");
+
+            return LocalizationService.Get(
+                "PawnIO driver installation completed successfully.\n\n" +
+                "You may need to restart the application, or Windows, before all hardware sensors and controls become available.");
         }
 
         private async Task DownloadPawnIoInstallerAsync()
@@ -125,7 +142,7 @@ namespace Universal_x86_Tuning_Utility.Views.Windows
 
             await using FileStream fileStream = new(
                 _installerPath,
-                FileMode.Create,
+                FileMode.CreateNew,
                 FileAccess.Write,
                 FileShare.None);
 
@@ -157,49 +174,23 @@ namespace Universal_x86_Tuning_Utility.Views.Windows
             }
         }
 
-        private Task<int> RunPawnIoInstallerSilentAsync()
+        private async Task<int> RunPawnIoInstallerSilentAsync()
         {
-            TaskCompletionSource<int> taskCompletionSource = new();
-
-            ProcessStartInfo startInfo = new()
+            using var process = new Process
             {
-                FileName = _installerPath,
-                Arguments = "-install -silent",
-                UseShellExecute = true,
-                Verb = "runas",
-                WindowStyle = ProcessWindowStyle.Hidden,
-                CreateNoWindow = true
-            };
-
-            Process process = new()
-            {
-                StartInfo = startInfo,
-                EnableRaisingEvents = true
-            };
-
-            process.Exited += (_, _) =>
-            {
-                try
+                StartInfo = new ProcessStartInfo
                 {
-                    taskCompletionSource.TrySetResult(process.ExitCode);
-                }
-                finally
-                {
-                    process.Dispose();
+                    FileName = _installerPath,
+                    Arguments = "-install -silent",
+                    UseShellExecute = true,
+                    Verb = "runas",
+                    WindowStyle = ProcessWindowStyle.Hidden
                 }
             };
 
-            try
-            {
-                process.Start();
-            }
-            catch
-            {
-                process.Dispose();
-                throw;
-            }
-
-            return taskCompletionSource.Task;
+            process.Start();
+            await process.WaitForExitAsync();
+            return process.ExitCode;
         }
 
         private void ProgressBarTimer_Tick(object? sender, EventArgs e)

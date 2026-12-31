@@ -1,6 +1,3 @@
-using System;
-using System.Windows;
-using System.Windows.Controls;
 using System.Windows.Input;
 using Universal_x86_Tuning_Utility.ViewModels;
 using Wpf.Ui.Abstractions.Controls;
@@ -19,21 +16,9 @@ public partial class Adaptive : INavigableView<AdaptiveViewModel>
         Loaded += async (_, _) => await ViewModel.ActivateAsync();
         Unloaded += (_, _) => ViewModel.Deactivate();
     }
+
     private void SizeSlider_TouchDown(object sender, TouchEventArgs e)
     {
-        // Mark event as handled
         e.Handled = true;
     }
-    private void mainScroll_ScrollChanged(object sender, ScrollChangedEventArgs e)
-    {
-        if (IsScrollBarVisible(mainScroll)) mainCon.Margin = new Thickness(0, 0, -12, 0);
-        else mainCon.Margin = new Thickness(0, 0, 0, 0);
-    }
-    public bool IsScrollBarVisible(ScrollViewer scrollViewer)
-    {
-        if (scrollViewer == null) throw new ArgumentNullException(nameof(scrollViewer));
-
-        return scrollViewer.ExtentHeight > scrollViewer.ViewportHeight;
-    }
-
 }

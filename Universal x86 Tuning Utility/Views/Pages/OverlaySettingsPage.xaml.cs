@@ -12,6 +12,8 @@ namespace Universal_x86_Tuning_Utility.Views.Pages
     {
         private readonly OverlayManagerService _overlay;
         private bool _saveInProgress;
+        private double _previousScale;
+        private double _previousOpacity;
 
         public OverlaySettingsPage(OverlayManagerService overlay)
         {
@@ -19,6 +21,20 @@ namespace Universal_x86_Tuning_Utility.Views.Pages
 
             InitializeComponent();
             LoadOptions(_overlay.CurrentOptions);
+            Loaded += (_, _) =>
+            {
+                _overlay.AppearanceChanged += UpdateAppearance;
+                UpdateAppearance(_overlay.CurrentOptions);
+            };
+            Unloaded += (_, _) => _overlay.AppearanceChanged -= UpdateAppearance;
+        }
+
+        private void UpdateAppearance(OverlayOptions options)
+        {
+            if (ScaleSlider.Value == _previousScale) ScaleSlider.Value = options.Scale;
+            if (OpacitySlider.Value == _previousOpacity) OpacitySlider.Value = options.Opacity;
+            _previousScale = options.Scale;
+            _previousOpacity = options.Opacity;
         }
 
         private void LoadOptions(OverlayOptions options)
@@ -36,6 +52,8 @@ namespace Universal_x86_Tuning_Utility.Views.Pages
             OpacitySlider.Value = IsFinite(options.Opacity)
                 ? Math.Clamp(options.Opacity, 0.0, 1.0)
                 : 1.0;
+            _previousScale = ScaleSlider.Value;
+            _previousOpacity = OpacitySlider.Value;
             ShowFpsCheckBox.IsChecked = options.ShowFps;
             ShowFrameTimesCheckBox.IsChecked = options.ShowFrameTimes;
             ShowGpuCheckBox.IsChecked = options.ShowGpu;
@@ -143,6 +161,8 @@ namespace Universal_x86_Tuning_Utility.Views.Pages
                     return false;
 
                 _overlay.ApplyOptions(options);
+                _previousScale = ScaleSlider.Value;
+                _previousOpacity = OpacitySlider.Value;
                 return true;
             }
             catch (Exception exception)

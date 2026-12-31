@@ -10,7 +10,6 @@ using System;
 using System.Configuration;
 using System.Diagnostics;
 using System.IO;
-using System.Net.NetworkInformation;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Policy;
@@ -62,10 +61,16 @@ namespace Universal_x86_Tuning_Utility
             return _host.Services.GetService(typeof(T)) as T;
         }
 
-        public static string version = "26.4.0";
+        public static string version { get; } = typeof(App).Assembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
+        private static readonly UpdateManager.ReleaseVersion Release = UpdateManager.ReleaseVersion.Parse(version)
+            ?? throw new InvalidOperationException("The application version is invalid.");
+        public static string VersionNumber => version.Split('-', '+')[0];
+        public static string ReleaseChannel => Release.Channel;
+        public static string ReleaseDetail => Release.ChannelDetail;
         private AutomationPipe? _automationPipe;
+        private GameBarService? _gameBar;
 
-        public static readonly string SCALE_MODELS_JSON_PATH = ".\\ScaleModels.json";
         public static readonly string LOGS_FOLDER = ".\\logs\\";
 
         public static string product = "";
@@ -76,7 +81,7 @@ namespace Universal_x86_Tuning_Utility
         /// </summary>
         private async void OnStartup(object sender, StartupEventArgs e)
         {
-            Environment.CurrentDirectory = AppDomain.CurrentDomain.BaseDirectory;
+            Environment.CurrentDirectory = AppContext.BaseDirectory;
 
             Log.Logger = new LoggerConfiguration()
                 .MinimumLevel.ControlledBy(Scripts.Misc.DiagnosticLogger.LevelSwitch)
@@ -89,7 +94,17 @@ namespace Universal_x86_Tuning_Utility
 
             try
             {
+                try
+                {
+                    Settings.Default.UpgradeIfRequired();
+                }
+                catch (Exception ex) when (ex is ConfigurationErrorsException or IOException or UnauthorizedAccessException)
+                {
+                    Log.Error(ex, "Failed to update settings on startup");
+                }
                 LocalizationService.Initialize(Settings.Default.Language);
+                if (!Settings.Default.isStartAdpative && Settings.Default.isAdaptiveModeRunning)
+                    Settings.Default.isAdaptiveModeRunning = false;
                 Scripts.Misc.DiagnosticLogger.ApplySettingsLevel();
             }
             catch (ConfigurationErrorsException ex)
@@ -141,7 +156,7 @@ namespace Universal_x86_Tuning_Utility
                     .CreateDefaultBuilder()
                     .ConfigureAppConfiguration(c =>
                     {
-                        c.SetBasePath(Path.GetDirectoryName(Assembly.GetEntryAssembly()!.Location));
+                        c.SetBasePath(AppContext.BaseDirectory);
                     })
                     .ConfigureLogging(logging =>
                     {
@@ -244,30 +259,7 @@ namespace Universal_x86_Tuning_Utility
                 _logger = _host.Services.GetRequiredService<ILogger<App>>();
 
                 _ = Tablet.TabletDevices;
-                bool firstBoot = false;
-                try
-                {
-                    if (Settings.Default.SettingsUpgradeRequired)
-                    {
-                        try
-                        {
-                            Settings.Default.Upgrade();
-                            Settings.Default.SettingsUpgradeRequired = false;
-                            Settings.Default.Save();
-                        }
-                        catch (Exception ex)
-                        {
-                            _logger.LogError(ex, "Failed to update settings on startup");
-                        }
-                    }
-
-                    firstBoot = Settings.Default.FirstBoot;
-                }
-                catch (ConfigurationErrorsException ex)
-                {
-                    HandleSettingsError(ex);
-                    return;
-                }
+                var firstBoot = Settings.Default.FirstBoot;
 
                 StartSingleInstanceListener();
 
@@ -279,8 +271,7 @@ namespace Universal_x86_Tuning_Utility
 
                 Family.setCpuFamily();
 
-                string path = System.Reflection.Assembly.GetEntryAssembly().Location;
-                path = path.Replace("Universal x86 Tuning Utility.dll", null);
+                string path = AppContext.BaseDirectory;
 
                 if (firstBoot || Settings.Default.Path != path)
                 {
@@ -288,19 +279,13 @@ namespace Universal_x86_Tuning_Utility
                     Settings.Default.FirstBoot = false;
                     Settings.Default.Save();
 
-                    try
-                    {
-                        Task.Run(() => UnblockFilesInDirectory(path));
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.LogError(ex, "Failed to unblock files in {dir} directory", path);
-                    }
+                    _ = Task.Run(() => UnblockFilesInDirectory(path));
                 }
 
                 AutomationCommands.RestoreLastApplied();
                 await _host.StartAsync();
                 _automationPipe = new AutomationPipe(Dispatcher);
+                _gameBar = new GameBarService(Dispatcher);
                 _ = RunPostStartupTasksAsync();
             }
             catch (Exception ex)
@@ -347,8 +332,7 @@ namespace Universal_x86_Tuning_Utility
                 if (Settings.Default.UpdateCheck)
                     CheckForUpdate();
 
-                var isInternetAvailable = await Task.Run(IsInternetAvailable);
-                if (isInternetAvailable && PawnIoDetectionService.ShouldOpenInstaller())
+                if (await Task.Run(PawnIoDetectionService.ShouldOpenInstaller))
                     new InstallpawnIo().Show();
             }
             catch (Exception ex)
@@ -358,7 +342,10 @@ namespace Universal_x86_Tuning_Utility
 
             try
             {
-                Game_Manager.installedGames = await Task.Run(() => Game_Manager.syncGame_Library());
+                var gamesVisible = MainWindow is { IsVisible: true, WindowState: not WindowState.Minimized } &&
+                                   Views.Windows.MainWindow.IsPageSelected(typeof(Games));
+                if (!gamesVisible)
+                    await GetService<IGameLibraryService>().RefreshAsync(checkPackages: false);
             }
             catch (Exception ex)
             {
@@ -381,6 +368,7 @@ namespace Universal_x86_Tuning_Utility
             _showRegistration?.Unregister(null);
             _showEvent?.Dispose();
             _automationPipe?.Dispose();
+            _gameBar?.Dispose();
             base.OnExit(e);
         }
 
@@ -451,22 +439,6 @@ namespace Universal_x86_Tuning_Utility
             }
         }
 
-        public static bool IsInternetAvailable()
-        {
-            try
-            {
-                using (var ping = new Ping())
-                {
-                    var result = ping.Send("8.8.8.8", 2000);
-                    return result.Status == IPStatus.Success;
-                }
-            }
-            catch
-            {
-                return false;
-            }
-        }
-
         private bool IsVcRedistInstalled(string arch)
         {
             var baseKey = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
@@ -477,16 +449,14 @@ namespace Universal_x86_Tuning_Utility
             return key.GetValue("Installed") is int i && i == 1;
         }
 
-        /// <summary>
-        /// Occurs when the application is closing.
-        /// </summary>
-        internal Task StopAutomationAsync() => _automationPipe?.StopAsync() ?? Task.CompletedTask;
+        internal Task StopAutomationAsync() => Task.WhenAll(_automationPipe?.StopAsync() ?? Task.CompletedTask,
+            _gameBar?.StopAsync() ?? Task.CompletedTask);
 
         private async void OnExit(object sender, ExitEventArgs e)
         {
             if (_host == null) return;
-            if (Family.TYPE != Family.ProcessorType.Intel) SMUCommands.RyzenAccess.Deinitialize();
-            else Intel_Management.Deinitialize();
+            if (Family.UsesSmu) SMUCommands.RyzenAccess.Deinitialize();
+            else if (Family.TYPE == Family.ProcessorType.Intel) Intel_Management.Deinitialize();
 
             await _host.StopAsync();
 
@@ -503,10 +473,16 @@ namespace Universal_x86_Tuning_Utility
             _logger?.LogCritical(e.Exception, "Unhandled dispatcher exception");
         }
 
-        static void UnblockFilesInDirectory(string directoryPath)
+        private static void UnblockFilesInDirectory(string directoryPath)
         {
-            // Unblock files in the current directory
-            Parallel.ForEach(Directory.GetFiles(directoryPath), filePath => { UnblockFile(filePath); });
+            try
+            {
+                Parallel.ForEach(Directory.GetFiles(directoryPath), UnblockFile);
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogError(ex, "Failed to unblock files in {Directory}", directoryPath);
+            }
         }
 
         static void UnblockFile(string filePath)

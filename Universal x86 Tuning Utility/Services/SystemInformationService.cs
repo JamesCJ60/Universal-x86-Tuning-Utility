@@ -1,16 +1,14 @@
-using Microsoft.Extensions.Logging;
 using System;
+using System.Collections.Generic;
 using System.Management;
 using System.Threading.Tasks;
 using System.Windows;
-using Universal_x86_Tuning_Utility.Scripts;
-using Universal_x86_Tuning_Utility.Scripts.Misc;
-
-using static Universal_x86_Tuning_Utility.Scripts.Misc.GetSystemInfo;
-
-
 using System.Windows.Forms;
 using Universal_x86_Tuning_Utility.Models;
+using Universal_x86_Tuning_Utility.Scripts;
+using Universal_x86_Tuning_Utility.Scripts.AMD_Backend;
+using Universal_x86_Tuning_Utility.Scripts.Misc;
+using static Universal_x86_Tuning_Utility.Scripts.Misc.GetSystemInfo;
 
 namespace Universal_x86_Tuning_Utility.Services
 {
@@ -25,21 +23,12 @@ namespace Universal_x86_Tuning_Utility.Services
         public object MemoryTimings => null!;
         public async Task<SystemInformationState> ReadAsync()
         {
-            var information = new SystemInformationState();
-
-
-            information.RAMTimeVisibility = Visibility.Collapsed;
+            var information = new SystemInformationState { RAMTimeVisibility = Visibility.Collapsed };
             await getCPUInfo(information);
             await getRAMInfo(information);
             getDeviceInfo(information);
             if (SystemInformation.PowerStatus.BatteryChargeStatus != BatteryChargeStatus.NoSystemBattery) getBatteryInfo(information);
-            else
-            {
-                information.BatteryVisibility = Visibility.Collapsed;
-                information.RAMMargin = new Thickness(0, 9, 15, 15);
-            }
-
-            await Task.CompletedTask;
+            else information.BatteryVisibility = Visibility.Collapsed;
 
             return information;
         }
@@ -53,7 +42,6 @@ namespace Universal_x86_Tuning_Utility.Services
             try
             {
                 information.CPUVisibility = Visibility.Collapsed;
-                // CPU information using WMI
                 using ManagementObjectSearcher searcher = new ManagementObjectSearcher("root\\CIMV2", "SELECT * FROM Win32_Processor");
 
                 string name = "";
@@ -64,23 +52,30 @@ namespace Universal_x86_Tuning_Utility.Services
                 double l2Size = 0;
                 double l3Size = 0;
                 string baseClock = "";
+                string? firmware = null;
 
                 await Task.Run(() =>
                 {
+                    firmware = PreZenSmu.ReadFirmwareVersion();
                     foreach (ManagementObject queryObj in searcher.Get())
                     {
-                        name = queryObj["Name"].ToString();
-                        description = queryObj["Description"].ToString();
-                        manufacturer = queryObj["Manufacturer"].ToString();
+                        name = queryObj["Name"]?.ToString() ?? "";
+                        description = queryObj["Description"]?.ToString() ?? "";
+                        manufacturer = queryObj["Manufacturer"]?.ToString() ?? "";
                         numberOfCores = Convert.ToInt32(queryObj["NumberOfCores"]);
                         numberOfLogicalProcessors = Convert.ToInt32(queryObj["NumberOfLogicalProcessors"]);
                         l2Size = Convert.ToDouble(queryObj["L2CacheSize"]) / 1024;
                         l3Size = Convert.ToDouble(queryObj["L3CacheSize"]) / 1024;
-                        baseClock = queryObj["MaxClockSpeed"].ToString();
+                        baseClock = queryObj["MaxClockSpeed"]?.ToString() ?? "";
                     }
                 });
 
                 information.ProcessorText = name;
+                if (firmware != null)
+                {
+                    information.SmuFirmware = firmware;
+                    information.SmuFirmwareVisibility = Visibility.Visible;
+                }
                 information.CaptionText = description;
                 string codeName = GetSystemInfo.Codename();
                 if (codeName != "") information.CodenameText = codeName;
@@ -108,7 +103,7 @@ namespace Universal_x86_Tuning_Utility.Services
                 total = total / 1024;
                 information.L2CacheText = $"{total.ToString("0.##")} MB";
 
-                information.BaseClockText = $"{baseClock} MHz";
+                information.BaseClockText = baseClock.Length == 0 ? "" : $"{baseClock} MHz";
 
                 information.InstructionsText = GetSystemInfo.InstructionSets();
 
@@ -116,7 +111,7 @@ namespace Universal_x86_Tuning_Utility.Services
             }
             catch (ManagementException ex)
             {
-                Console.WriteLine("An error occurred while querying for WMI data: " + ex.Message);
+                Serilog.Log.Debug(ex, "Could not read processor information");
             }
         }
 
@@ -128,23 +123,20 @@ namespace Universal_x86_Tuning_Utility.Services
             int type = 0;
             int width = 0;
             int slots = 0;
-            string producer = "";
-            string model = "";
+            var manufacturers = new List<string>();
+            var models = new List<string>();
 
             try
             {
-                using ManagementObjectSearcher searcher =
-            new ManagementObjectSearcher("root\\CIMV2",
-            "SELECT * FROM Win32_PhysicalMemory");
+                using var searcher = new ManagementObjectSearcher("root\\CIMV2", "SELECT * FROM Win32_PhysicalMemory");
                 await Task.Run(() =>
                 {
                     foreach (ManagementObject queryObj in searcher.Get())
                     {
-                        if (producer == "") producer = queryObj["Manufacturer"].ToString();
-                        else if (!producer.Contains(queryObj["Manufacturer"].ToString())) producer = $"{producer}/{queryObj["Manufacturer"]}";
-
-                        if (model == "") model = queryObj["PartNumber"].ToString();
-                        else if (!model.Contains(queryObj["PartNumber"].ToString())) model = $"{model}/{queryObj["PartNumber"]}";
+                        if (queryObj["Manufacturer"]?.ToString()?.Trim() is { Length: > 0 } manufacturer && !manufacturers.Contains(manufacturer))
+                            manufacturers.Add(manufacturer);
+                        if (queryObj["PartNumber"]?.ToString()?.Trim() is { Length: > 0 } model && !models.Contains(model))
+                            models.Add(model);
 
                         capacity = capacity + Convert.ToDouble(queryObj["Capacity"]);
                         speed = Convert.ToInt32(queryObj["ConfiguredClockSpeed"]);
@@ -154,9 +146,10 @@ namespace Universal_x86_Tuning_Utility.Services
                     }
                 });
 
-                if (width > 128 && Family.FAM == Family.RyzenFamily.StrixHalo) if (width > 256) width = 256;
-                else if (width > 64 && Family.FAM == Family.RyzenFamily.Mendocino) width = 64;
-                else if (width > 128 && Family.FAM < Family.RyzenFamily.FireRange && Family.TYPE != Family.ProcessorType.Intel) width = 128;
+                if (slots == 0) return;
+                if (Family.FAM == Family.RyzenFamily.StrixHalo) width = Math.Min(width, 256);
+                else if (Family.FAM == Family.RyzenFamily.Mendocino) width = Math.Min(width, 64);
+                else if (Family.FAM < Family.RyzenFamily.FireRange && Family.TYPE == Family.ProcessorType.Amd_Apu) width = Math.Min(width, 128);
 
                 capacity = capacity / 1024 / 1024 / 1024;
 
@@ -171,16 +164,16 @@ namespace Universal_x86_Tuning_Utility.Services
                 else DDRType = LocalizationService.Format("Unknown ({0})", type);
 
                 information.RAMText = $"{capacity} GB {DDRType} @ {speed} MT/s";
-                information.RAMProducerText = producer;
-                information.RAMModelText = model.Replace(" ", null);
+                information.RAMProducerText = string.Join(" / ", manufacturers);
+                information.RAMModelText = string.Join(" / ", models);
                 information.WidthText = $"{width} bit";
-                information.SlotsText = $"{slots} * {(slots == 0 ? 0 : width / slots)} bit";
+                information.SlotsText = $"{slots} × {width / slots} bit";
 
                 information.RAMVisibility = Visibility.Visible;
             }
             catch (Exception ex)
             {
-
+                Serilog.Log.Debug(ex, "Could not read memory information");
             }
         }
 

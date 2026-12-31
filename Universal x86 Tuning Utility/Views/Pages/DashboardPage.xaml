@@ -65,7 +65,7 @@
 
                         <TextBlock FontSize="18"
                                    Foreground="#B7FFFFFF">
-                            <Run Text="{Binding Source={x:Static app:App.version}, Mode=OneWay, StringFormat='V{0} '}" /><Run Text="{loc:Localise Key=Stable}" />
+                            <Run Text="{Binding Source={x:Static app:App.VersionNumber}, Mode=OneWay, StringFormat='V{0} '}" /><Run Text="{loc:Localise Key={x:Static app:App.ReleaseChannel}}" /><Run Text="{Binding Source={x:Static app:App.ReleaseDetail}, Mode=OneWay}" />
                         </TextBlock>
 
                         <ui:Button x:Name="btnPremade"
@@ -160,7 +160,7 @@
                            IsChevronVisible="True">
                 <TextBlock FontSize="13"
                            FontWeight="Medium"
-                           Text="Game Library" />
+                           Text="{loc:Localise Key=Games}" />
             </ui:CardAction>
 
             <ui:CardAction Grid.Row="1"

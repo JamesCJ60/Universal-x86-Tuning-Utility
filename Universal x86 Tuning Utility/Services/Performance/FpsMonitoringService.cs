@@ -17,6 +17,11 @@ namespace Universal_x86_Tuning_Utility.Services.Performance
         public string GraphicsApi { get; init; } = "N/A";
         public int Fps { get; init; }
         public double FrameTimeMs { get; init; }
+        internal double RecentFrameTimeMs { get; init; }
+        internal double UninterruptedFrameTimeMs { get; init; }
+        internal double LastPresentMs { get; init; }
+        internal bool IsRecent => IsAvailable && LastPresentMs > 0 &&
+            Stopwatch.GetTimestamp() * 1000d / Stopwatch.Frequency - LastPresentMs is >= 0 and <= 500;
         public int OnePercentLowFps { get; init; }
         public double OnePercentFrameTimeMs { get; init; }
         public int PointOnePercentLowFps { get; init; }
@@ -86,16 +91,14 @@ namespace Universal_x86_Tuning_Utility.Services.Performance
                 int processId = GetForegroundProcessId();
                 if (processId == 0 || processId == Environment.ProcessId)
                     processId = processor.TargetProcessId;
-                int previous = processor.TargetProcessId;
                 processor.TargetProcessId = processId;
-                if (previous != processId)
-                    processor.ClearProcess(previous);
 
                 processor.Flush();
                 FrameStatistics statistics = processor.GetStatistics(processId);
 
                 if (statistics.Fps <= 0 || !TryGetProcessDetailsCached(processId, out string name, out string path))
                 {
+                    _cachedApiPid = _cachedDetailsPid = 0;
                     Volatile.Write(ref _latest, FpsMetricsSnapshot.Empty);
                     continue;
                 }
@@ -112,6 +115,9 @@ namespace Universal_x86_Tuning_Utility.Services.Performance
                     GraphicsApi = GetGraphicsApi(processId),
                     Fps = (int)Math.Round(statistics.Fps),
                     FrameTimeMs = statistics.FrameTimeMs,
+                    RecentFrameTimeMs = statistics.RecentFrameTimeMs,
+                    UninterruptedFrameTimeMs = statistics.UninterruptedFrameTimeMs,
+                    LastPresentMs = statistics.LastPresentMs,
                     OnePercentLowFps = (int)Math.Round(statistics.OnePercentLowFps),
                     OnePercentFrameTimeMs = statistics.OnePercentFrameTimeMs,
                     PointOnePercentLowFps = (int)Math.Round(statistics.PointOnePercentLowFps),

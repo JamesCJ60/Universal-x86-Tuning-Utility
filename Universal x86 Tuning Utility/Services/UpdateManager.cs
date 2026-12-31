@@ -47,9 +47,9 @@ public class UpdateManager
 
         return releases
             .Where(release => !release.Draft)
-            .Select(release => (Release: release, Version: ReleaseVersion.Parse(release.TagName)))
+            .Select(release => (Release: release, Version: ReleaseVersion.FromRelease(release)))
             .Where(candidate => candidate.Version != null &&
-                (includePreReleases || (!candidate.Release.Prerelease && !candidate.Version.IsPreRelease)) &&
+                (includePreReleases || !candidate.Version.IsPreRelease) &&
                 candidate.Version.CompareTo(installed) > 0 &&
                 candidate.Release.Assets.Any(IsInstaller))
             .OrderByDescending(candidate => candidate.Version)
@@ -60,14 +60,18 @@ public class UpdateManager
     }
 
     private static bool IsInstaller(ReleaseAsset asset) =>
-        string.Equals(asset.Name, InstallerName, StringComparison.OrdinalIgnoreCase);
+        string.Equals(asset.Name, InstallerName, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(asset.Name, "UXTU.Installer.msi", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(asset.Name, "UXTU Installer.msi", StringComparison.OrdinalIgnoreCase);
 
     public async Task<bool> DownloadAndInstallUpdate()
     {
         if (_selectedRelease == null && !await IsUpdateAvailable().ConfigureAwait(false))
             return false;
 
-        var asset = _selectedRelease!.Assets.First(IsInstaller);
+        var assets = _selectedRelease!.Assets;
+        var asset = assets.FirstOrDefault(item => string.Equals(item.Name, InstallerName, StringComparison.OrdinalIgnoreCase))
+            ?? assets.First(IsInstaller);
         var filePath = await DownloadInstallerAsync(asset, DownloadClient).ConfigureAwait(false);
         using var installer = Process.Start(CreateInstallerStartInfo(filePath));
         if (installer == null)
@@ -123,16 +127,69 @@ public class UpdateManager
     {
         public bool IsPreRelease => PreRelease.Length > 0;
 
+        public string Channel => PreRelease.Split('.')[0] switch
+        {
+            "" => "Stable",
+            "alpha" => "Alpha",
+            "beta" => "Beta",
+            "preview" => "Preview",
+            "rc" => "Release candidate",
+            _ => PreRelease.Split('.')[0]
+        };
+
+        public string ChannelDetail
+        {
+            get
+            {
+                int separator = PreRelease.IndexOf('.');
+                return separator < 0 ? string.Empty : " " + PreRelease[(separator + 1)..];
+            }
+        }
+
+        public static ReleaseVersion? FromRelease(Release release)
+        {
+            var tag = Parse(release.TagName);
+            if (tag?.IsPreRelease == true)
+                return tag;
+
+            var title = Regex.Match(release.Name?.Trim() ?? string.Empty,
+                @"^(?:(?:Universal x86 Tuning Utility|UXTU)\s+)?(?:v?([0-9]+(?:\.[0-9]+){1,3})[ _-]*)?(alpha|beta|preview|rc|release candidate)(?:[ ._-]*([0-9]+))?$",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            if (title.Success)
+            {
+                var number = title.Groups[1].Success ? Parse(title.Groups[1].Value)?.Number : tag?.Number;
+                if (number == null)
+                    return null;
+
+                var channel = title.Groups[2].Value.ToLowerInvariant();
+                if (channel == "release candidate")
+                    channel = "rc";
+                return new ReleaseVersion(number, channel + (title.Groups[3].Success ? "." + title.Groups[3].Value : ""));
+            }
+
+            return release.Prerelease && tag != null ? tag with { PreRelease = "0" } : tag;
+        }
+
         public static ReleaseVersion? Parse(string value)
         {
             if (string.IsNullOrWhiteSpace(value))
                 return null;
 
-            var match = Regex.Match(value.Trim(), @"^[vV]?(\d+\.\d+(?:\.\d+){0,2})(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$");
+            var tag = Regex.Replace(value.Trim(),
+                @"^([vV]?[0-9]+(?:\.[0-9]+){1,3})[ _-]*(alpha|beta|preview|rc)(?:[ ._-]?([0-9]+))?(?=\+|$)",
+                match => match.Groups[1].Value + "-" + match.Groups[2].Value.ToLowerInvariant() +
+                    (match.Groups[3].Success ? "." + match.Groups[3].Value : string.Empty),
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+            var match = Regex.Match(tag, @"^[vV]?(\d+\.\d+(?:\.\d+){0,2})(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$");
             if (!match.Success || !Version.TryParse(match.Groups[1].Value, out var number))
                 return null;
 
-            return new ReleaseVersion(new Version(number.Major, number.Minor, Math.Max(0, number.Build), Math.Max(0, number.Revision)), match.Groups[2].Value);
+            var suffix = match.Groups[2].Value;
+            if (suffix.Equals("stable", StringComparison.OrdinalIgnoreCase))
+                suffix = string.Empty;
+
+            return new ReleaseVersion(new Version(number.Major, number.Minor, Math.Max(0, number.Build), Math.Max(0, number.Revision)), suffix);
         }
 
         public int CompareTo(ReleaseVersion? other)

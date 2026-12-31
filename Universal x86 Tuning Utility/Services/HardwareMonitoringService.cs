@@ -1,5 +1,6 @@
 using LibreHardwareMonitor.Hardware;
 using Universal_x86_Tuning_Utility.Scripts;
+using Universal_x86_Tuning_Utility.Scripts.AMD_Backend;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -21,8 +22,14 @@ namespace Universal_x86_Tuning_Utility.Services
     {
         public int CpuTemperature { get; init; }
         public int CpuUsage { get; init; }
+        internal bool HasCpuUsage { get; init; }
         public int CpuPowerWatts { get; init; }
+        internal bool HasCpuPower { get; init; }
         public int CpuClockMhz { get; init; }
+        internal bool HasDedicatedGpu { get; init; }
+        internal string GpuName { get; init; } = "";
+        internal bool HasGpuUsage { get; init; }
+        internal bool OnAc { get; init; }
         public int GpuTemperature { get; init; }
         public int GpuUsage { get; init; }
         public int? GpuPowerWatts { get; init; }
@@ -43,18 +50,45 @@ namespace Universal_x86_Tuning_Utility.Services
     {
         IDisposable Acquire(HardwareMonitoringCategory categories);
         HardwareMetricsSnapshot ReadSnapshot();
+        (string Name, int Load, int Clock, int MemoryClock, int Temperature)? ReadIntegratedRadeon();
         float ReadSensor(HardwareType hardwareType, SensorType sensorType, string sensorName);
     }
 
     public sealed class HardwareMonitoringService : IHardwareMonitoringService, IDisposable
     {
+        private static readonly string[] GpuLoadNames = { "GPU Core", "Core", "D3D 3D" };
+        private static readonly string[] GpuMemoryUsedNames = { "GPU Memory Used", "D3D Dedicated Memory Used" };
+        private static readonly string[] GpuMemoryTotalNames = { "GPU Memory Total", "D3D Dedicated Memory Total" };
+        private static readonly string[] CpuPowerNames = { "CPU Package", "Package", "CPU PPT", "Package (SMU)" };
+        private static readonly string[] GpuPackageNames = { "GPU Package" };
+        private static readonly string[] GpuCorePowerNames = { "GPU Core" };
+        private static readonly string[] GpuPowerNames = { "GPU Board Power", "GPU Total", "GPU Package", "GPU Power", "GPU PPT", "GPU Core" };
+        private static readonly string[] CpuTemperatureNames = { "CPU Package", "Core (Tctl/Tdie)", "Core (Tdie)", "Core (Tctl)", "Core Average", "Core Max", "CPU Cores" };
+        private static readonly string[] CpuLoadNames = { "CPU Total", "Total" };
+        private static readonly string[] GpuClockNames = { "GPU Core", "Core" };
+        private static readonly string[] BatteryPowerNames = { "Charge Rate", "Discharge Rate", "Power" };
+        private static readonly string[] GpuTemperatureNames = { "GPU Core", "Core", "GPU", "GPU Hot Spot", "GPU Temperature" };
+        private static readonly string[] IntegratedTemperatureNames = { "GFX", "GFX (SMU)", "GPU Core (SMU)", "CPU Graphics", "GPU GT Cores", "iGPU" };
+
         private readonly object _sync = new();
         private readonly Dictionary<long, HardwareMonitoringCategory> _leases = new();
         private Computer? _computer;
         private HardwareMonitoringCategory _activeCategories;
-        private DateTime _lastUpdateUtc = DateTime.MinValue;
+        private readonly Dictionary<HardwareType, IHardware> _hardware = new();
+        private readonly Dictionary<IHardware, ISensor[]> _sensors = new(ReferenceEqualityComparer.Instance);
+        private readonly Dictionary<int, float> _corePowers = new();
+        private readonly PreZenSmu _preZenSmu = new();
+        private PreZenProcessorMonitor? _preZen;
+        private long _lastUpdate = -250;
+        private HardwareMetricsSnapshot? _snapshot;
+        private long _snapshotTime;
         private long _nextLeaseId;
-        private IHardware? _apuGraphics;
+        private IHardware? _preferredGpu;
+        private IHardware? _integratedRadeon;
+        private bool _checkedRadeon;
+        private bool _hasDedicatedGpu;
+        private IntPtr _adlContext;
+        private int _radeonIndex = -1;
         private int _physicalCoreCount;
         private bool _disposed;
 
@@ -68,7 +102,13 @@ namespace Universal_x86_Tuning_Utility.Services
                 ThrowIfDisposed();
                 long id = ++_nextLeaseId;
                 _leases[id] = categories;
-                ApplyRequestedCategories();
+                try { ApplyRequestedCategories(); }
+                catch
+                {
+                    _leases.Remove(id);
+                    ApplyRequestedCategories();
+                    throw;
+                }
                 return new MonitoringLease(this, id);
             }
         }
@@ -78,42 +118,97 @@ namespace Universal_x86_Tuning_Utility.Services
             lock (_sync)
             {
                 ThrowIfDisposed();
+                if (_snapshot != null && Environment.TickCount64 - _snapshotTime < 800)
+                    return _snapshot;
                 UpdateHardware();
 
                 IHardware? cpu = FindHardware(HardwareType.Cpu);
                 IHardware? memory = FindHardware(HardwareType.Memory);
-                IHardware? gpu = FindPreferredGpu();
+                IHardware? gpu = _preferredGpu;
                 IHardware? battery = FindHardware(HardwareType.Battery);
-                GetSystemPowerStatus(out SystemPowerStatus powerStatus);
+                bool powerAvailable = GetSystemPowerStatus(out SystemPowerStatus powerStatus);
 
+                double? gpuUsage = ReadAvailableValue(gpu, SensorType.Load, GpuLoadNames);
                 double memoryUsed = ReadValue(memory, SensorType.Data, "Memory Used");
                 double memoryAvailable = ReadValue(memory, SensorType.Data, "Memory Available");
-                double gpuMemoryUsedMb = ReadFirstValue(gpu, SensorType.SmallData, "GPU Memory Used", "D3D Dedicated Memory Used");
-                double gpuMemoryTotalMb = ReadFirstValue(gpu, SensorType.SmallData, "GPU Memory Total", "D3D Dedicated Memory Total");
+                double gpuMemoryUsedMb = ReadFirstValue(gpu, SensorType.SmallData, GpuMemoryUsedNames);
+                double gpuMemoryTotalMb = ReadFirstValue(gpu, SensorType.SmallData, GpuMemoryTotalNames);
 
-                return new HardwareMetricsSnapshot
+                double? cpuUsage = _preZen == null ? ReadAvailableValue(cpu, SensorType.Load, CpuLoadNames) : _preZen.Usage;
+                int? cpuPower = ReadMetric(cpu, SensorType.Power, CpuPowerNames);
+                int? gpuPower;
+                if (gpu?.HardwareType == HardwareType.GpuAmd && !_hasDedicatedGpu && Family.IsZen)
                 {
-                    CpuTemperature = Round(ReadFirstValue(cpu, SensorType.Temperature, "Core Average", "CPU Package", "Core")),
-                    CpuUsage = Round(ReadFirstValue(cpu, SensorType.Load, "CPU Total", "Total")),
-                    CpuPowerWatts = Round(ReadFirstValue(cpu, SensorType.Power, "CPU Package", "Package")),
-                    CpuClockMhz = Round(ReadAverage(cpu, SensorType.Clock, "Core")),
-                    GpuTemperature = Round(ReadFirstValue(gpu, SensorType.Temperature, "GPU Core", "Core")),
-                    GpuUsage = Round(ReadFirstValue(gpu, SensorType.Load, "GPU Core", "Core")),
-                    GpuPowerWatts = gpu != null && gpu == _apuGraphics
-                        ? EstimateApuGraphicsPower(cpu, gpu, _physicalCoreCount)
-                        : Round(ReadFirstValue(gpu, SensorType.Power, "GPU Package", "GPU Power", "Core")),
-                    GpuClockMhz = Round(ReadFirstValue(gpu, SensorType.Clock, "GPU Core", "Core")),
+                    cpuPower ??= ReadMetric(gpu, SensorType.Power, GpuPackageNames);
+                    gpuPower = EstimateApuGraphicsPower(cpu, gpu, _physicalCoreCount) ?? ReadMetric(gpu, SensorType.Power, GpuCorePowerNames);
+                }
+                else
+                {
+                    gpuPower = ReadMetric(gpu, SensorType.Power, GpuPowerNames);
+                }
+
+                var snapshot = new HardwareMetricsSnapshot
+                {
+                    CpuTemperature = _preZen?.Temperature ?? ReadCpuTemperature(cpu),
+                    HasCpuUsage = cpuUsage is >= 0 and <= 100,
+                    CpuUsage = Round(cpuUsage ?? 0),
+                    HasCpuPower = cpuPower.HasValue,
+                    CpuPowerWatts = cpuPower ?? 0,
+                    CpuClockMhz = Round(_preZen?.ClockMhz ?? ReadAverage(cpu, SensorType.Clock, "Core")),
+                    HasDedicatedGpu = _hasDedicatedGpu,
+                    GpuName = gpu?.Name ?? "",
+                    HasGpuUsage = gpuUsage is >= 0 and <= 100,
+                    GpuTemperature = ReadGpuTemperature(cpu, gpu),
+                    GpuUsage = Round(gpuUsage ?? 0),
+                    GpuPowerWatts = gpuPower,
+                    GpuClockMhz = Round(ReadFirstValue(gpu, SensorType.Clock, GpuClockNames)),
                     GpuMemoryUsedGb = gpuMemoryUsedMb / 1024d,
                     GpuMemoryTotalGb = gpuMemoryTotalMb / 1024d,
                     SystemMemoryUsedGb = memoryUsed,
                     SystemMemoryTotalGb = memoryUsed + memoryAvailable,
-                    HasBattery = powerStatus.BatteryFlag != 128 && powerStatus.BatteryLifePercent <= 100,
+                    OnAc = powerAvailable && powerStatus.ACLineStatus == 1,
+                    HasBattery = powerAvailable && powerStatus.BatteryFlag != 128 && powerStatus.BatteryLifePercent <= 100,
                     BatteryPercent = powerStatus.BatteryLifePercent <= 100 ? powerStatus.BatteryLifePercent : 0,
                     IsBatteryCharging = (powerStatus.BatteryFlag & 8) != 0,
                     IsBatteryFullyCharged = powerStatus.BatteryLifePercent == 100 && powerStatus.ACLineStatus == 1,
-                    BatteryPowerWatts = Math.Abs(ReadFirstValue(battery, SensorType.Power, "Charge Rate", "Discharge Rate", "Power")),
+                    BatteryPowerWatts = Math.Abs(ReadFirstValue(battery, SensorType.Power, BatteryPowerNames)),
                     BatteryTimeRemainingMinutes = powerStatus.BatteryLifeTime > 0 ? powerStatus.BatteryLifeTime / 60 : 0
                 };
+                if (_computer != null)
+                {
+                    _snapshotTime = Environment.TickCount64;
+                    _snapshot = snapshot;
+                }
+                return snapshot;
+            }
+        }
+
+        private int ReadCpuTemperature(IHardware? cpu)
+        {
+            int temperature = ReadMetric(cpu, SensorType.Temperature, CpuTemperatureNames)
+                ?? Round(ReadValue(cpu, SensorType.Temperature, "Core"));
+            if (temperature > 0 || _preZen == null) return temperature;
+            return _preZenSmu.ReadTemperature() ?? 0;
+        }
+
+        public (string Name, int Load, int Clock, int MemoryClock, int Temperature)? ReadIntegratedRadeon()
+        {
+            lock (_sync)
+            {
+                ThrowIfDisposed();
+                if (_computer?.IsGpuEnabled != true || !Family.IsZen || Family.TYPE != Family.ProcessorType.Amd_Apu) return null;
+                if (!_checkedRadeon)
+                {
+                    _integratedRadeon = !_hasDedicatedGpu && _preferredGpu?.HardwareType == HardwareType.GpuAmd
+                        ? _preferredGpu
+                        : _computer.Hardware.FirstOrDefault(gpu => gpu.HardwareType == HardwareType.GpuAmd && !IsDedicatedRadeon(gpu));
+                    _checkedRadeon = true;
+                }
+                if (_integratedRadeon is not { } gpu) return null;
+                UpdateHardware();
+                return (gpu.Name, Round(ReadAvailableValue(gpu, SensorType.Load, GpuLoadNames) ?? -1),
+                    Round(ReadFirstValue(gpu, SensorType.Clock, GpuClockNames)),
+                    Round(ReadValue(gpu, SensorType.Clock, "Memory")), ReadMetric(gpu, SensorType.Temperature, GpuTemperatureNames) ?? 0);
             }
         }
 
@@ -123,7 +218,17 @@ namespace Universal_x86_Tuning_Utility.Services
             {
                 ThrowIfDisposed();
                 UpdateHardware();
-                return (float)ReadValue(FindHardware(hardwareType), sensorType, sensorName);
+                var hardware = FindHardware(hardwareType);
+                if (_preZen != null && hardwareType == HardwareType.Cpu)
+                {
+                    if (sensorType == SensorType.Temperature && sensorName is "Tctl" or "Core" or "Package")
+                        return _preZen.Temperature;
+                    if (sensorType == SensorType.Load && sensorName is "Total" or "CPU Total")
+                        return (float)(_preZen.Usage ?? 0);
+                    if (sensorType == SensorType.Clock && _preZen.CoreClock(sensorName) is > 0 and var clock)
+                        return clock;
+                }
+                return (float)ReadValue(hardware, sensorType, sensorName);
             }
         }
 
@@ -144,18 +249,28 @@ namespace Universal_x86_Tuning_Utility.Services
             foreach (HardwareMonitoringCategory lease in _leases.Values)
                 requested |= lease;
 
-            bool monitorApu = requested.HasFlag(HardwareMonitoringCategory.Gpu) && Family.TYPE == Family.ProcessorType.Amd_Apu;
+            bool monitorApu = requested.HasFlag(HardwareMonitoringCategory.Gpu) && Family.IsZen && Family.TYPE == Family.ProcessorType.Amd_Apu;
             if (monitorApu)
                 requested |= HardwareMonitoringCategory.Cpu;
 
             if (requested == _activeCategories)
                 return;
 
+            CloseRadeonMonitoring();
+            _preZenSmu.Close();
+            _preZen = null;
             _computer?.Close();
             _computer = null;
-            _apuGraphics = null;
+            _preferredGpu = null;
+            _integratedRadeon = null;
+            _checkedRadeon = false;
+            _hasDedicatedGpu = false;
+            _physicalCoreCount = 0;
+            _snapshot = null;
             _activeCategories = requested;
-            _lastUpdateUtc = DateTime.MinValue;
+            _lastUpdate = -250;
+            _hardware.Clear();
+            _sensors.Clear();
 
             if (requested == HardwareMonitoringCategory.None)
                 return;
@@ -168,23 +283,37 @@ namespace Universal_x86_Tuning_Utility.Services
                 IsBatteryEnabled = requested.HasFlag(HardwareMonitoringCategory.Battery)
             };
             _computer.Open();
-            var gpu = monitorApu ? FindPreferredGpu() : null;
-            if (gpu?.HardwareType == HardwareType.GpuAmd && IsIntegratedRadeon(gpu.Identifier.ToString()))
+            if (Family.IsPreZen && _computer.IsCpuEnabled) _preZen = new PreZenProcessorMonitor();
+            (_preferredGpu, _hasDedicatedGpu) = FindPreferredGpu();
+            if (_hasDedicatedGpu || _preferredGpu?.HardwareType != HardwareType.GpuAmd)
+                CloseRadeonMonitoring();
+            else
             {
-                _apuGraphics = gpu;
-                _physicalCoreCount = ReadPhysicalCoreCount();
+                _radeonIndex = RadeonIndex(_preferredGpu);
+                if (_computer.IsCpuEnabled && Family.IsZen) _physicalCoreCount = ReadPhysicalCoreCount();
             }
         }
 
         private void UpdateHardware()
         {
-            if (_computer is null || DateTime.UtcNow - _lastUpdateUtc < TimeSpan.FromMilliseconds(250))
+            if (_computer is null || Environment.TickCount64 - _lastUpdate < 250)
                 return;
 
+            _hardware.Clear();
+            _sensors.Clear();
             foreach (IHardware hardware in _computer.Hardware)
+            {
                 UpdateHardwareTree(hardware);
+                _hardware.TryAdd(hardware.HardwareType, hardware);
+            }
+            if (_preZen != null)
+            {
+                var cpu = FindHardware(HardwareType.Cpu);
+                _preZen.Update(ReadCpuTemperature(cpu), ReadAvailableValue(cpu, SensorType.Load, CpuLoadNames),
+                    ReadAverage(cpu, SensorType.Clock, "Core"));
+            }
 
-            _lastUpdateUtc = DateTime.UtcNow;
+            _lastUpdate = Environment.TickCount64;
         }
 
         private static void UpdateHardwareTree(IHardware hardware)
@@ -195,42 +324,102 @@ namespace Universal_x86_Tuning_Utility.Services
         }
 
         private IHardware? FindHardware(HardwareType type) =>
-            _computer?.Hardware.FirstOrDefault(hardware => hardware.HardwareType == type);
+            _hardware.GetValueOrDefault(type);
 
-        private IHardware? FindPreferredGpu()
+        private (IHardware? Gpu, bool Dedicated) FindPreferredGpu()
         {
-            if (_computer is null)
-                return null;
+            if (_computer?.IsGpuEnabled != true) return (null, false);
+            var integratedOnly = GameDeviceSpecs.IntegratedOnly();
+            var nvidia = _computer.Hardware.FirstOrDefault(hardware => hardware.HardwareType == HardwareType.GpuNvidia);
+            if (nvidia != null && !integratedOnly) return (nvidia, true);
 
-            return _computer.Hardware.FirstOrDefault(hardware => hardware.HardwareType == HardwareType.GpuNvidia)
-                ?? _computer.Hardware.FirstOrDefault(hardware => hardware.HardwareType == HardwareType.GpuAmd)
-                ?? _computer.Hardware.FirstOrDefault(hardware => hardware.HardwareType == HardwareType.GpuIntel);
+            IHardware? integrated = null;
+            foreach (var gpu in _computer.Hardware)
+            {
+                if (gpu.HardwareType is not (HardwareType.GpuAmd or HardwareType.GpuIntel)) continue;
+                bool dedicated = gpu.HardwareType == HardwareType.GpuAmd
+                    ? IsDedicatedRadeon(gpu)
+                    : gpu.Identifier.ToString().StartsWith("/gpu-intel/", StringComparison.Ordinal);
+                if (dedicated)
+                {
+                    if (!integratedOnly) return (gpu, true);
+                    continue;
+                }
+                integrated ??= gpu;
+                if (integratedOnly) break;
+            }
+            return (integrated, false);
         }
 
-        private static bool IsIntegratedRadeon(string identifier)
+        private bool IsDedicatedRadeon(IHardware gpu)
+        {
+            if (Family.TYPE == Family.ProcessorType.Intel) return true;
+            return RadeonIsDiscrete(RadeonIndex(gpu)) ?? GameGpuPerformance.HasDedicatedMemory(gpu.Name);
+        }
+
+        private static int RadeonIndex(IHardware gpu)
         {
             const string prefix = "/gpu-amd/";
-            const int integrated = 2;
-            if (!identifier.StartsWith(prefix, StringComparison.Ordinal) ||
-                !int.TryParse(identifier.AsSpan(prefix.Length), out int index))
-                return false;
+            var identifier = gpu.Identifier.ToString();
+            return identifier.StartsWith(prefix, StringComparison.Ordinal) &&
+                int.TryParse(identifier.AsSpan(prefix.Length), out int index) ? index : -1;
+        }
+
+        private bool? RadeonIsDiscrete(int index)
+        {
+            const int discrete = 1, integrated = 2;
+            if (index < 0) return null;
 
             try
             {
-                if (ADL2_Main_Control_Create(Allocate, 1, out IntPtr context) != 0)
-                    return false;
-                try
+                if (_adlContext == IntPtr.Zero)
                 {
-                    return ADL2_Adapter_ASICFamilyType_Get(context, index, out int types, out int valid) == 0 &&
-                        (types & valid & integrated) != 0;
+                    if (ADL2_Main_Control_Create(Allocate, 1, out var context) != 0) return null;
+                    _adlContext = context;
                 }
-                finally { ADL2_Main_Control_Destroy(context); }
+                if (ADL2_Adapter_ASICFamilyType_Get(_adlContext, index, out int types, out int valid) != 0)
+                    return null;
+                if ((types & valid & integrated) != 0) return false;
+                if ((types & valid & discrete) != 0) return true;
+                return null;
             }
-            catch (DllNotFoundException) { return false; }
-            catch (EntryPointNotFoundException) { return false; }
+            catch (DllNotFoundException) { return null; }
+            catch (EntryPointNotFoundException) { return null; }
+            catch (BadImageFormatException) { return null; }
         }
 
-        private static int ReadPhysicalCoreCount()
+        private void CloseRadeonMonitoring()
+        {
+            if (_adlContext != IntPtr.Zero) ADL2_Main_Control_Destroy(_adlContext);
+            _adlContext = IntPtr.Zero;
+            _radeonIndex = -1;
+        }
+
+        private int ReadGpuTemperature(IHardware? cpu, IHardware? gpu)
+        {
+            var temperature = ReadMetric(gpu, SensorType.Temperature, GpuTemperatureNames);
+            if (temperature is > 0 and < 150) return temperature.Value;
+            if (gpu == null || _hasDedicatedGpu) return 0;
+
+            if (gpu.HardwareType == HardwareType.GpuAmd && _adlContext != IntPtr.Zero && _radeonIndex >= 0)
+            {
+                try
+                {
+                    var data = new RadeonSensorData();
+                    if (ADL2_New_QueryPMLogData_Get(_adlContext, _radeonIndex, ref data) == 0)
+                    {
+                        if (data.Graphics.Reading is int graphics) return graphics;
+                        if (data.Edge.Reading is int edge) return edge;
+                    }
+                }
+                catch (EntryPointNotFoundException) { _radeonIndex = -1; }
+            }
+
+            temperature = ReadMetric(cpu, SensorType.Temperature, IntegratedTemperatureNames);
+            return temperature is > 0 and < 150 ? temperature.Value : 0;
+        }
+
+        internal static int ReadPhysicalCoreCount()
         {
             const int processorCore = 0;
             uint bytes = 0;
@@ -263,17 +452,16 @@ namespace Universal_x86_Tuning_Utility.Services
         [DllImport("kernel32.dll")]
         private static extern bool GetLogicalProcessorInformationEx(int relationship, IntPtr buffer, ref uint bytes);
 
-        private static int? EstimateApuGraphicsPower(IHardware? cpu, IHardware gpu, int coreCount)
+        private int? EstimateApuGraphicsPower(IHardware? cpu, IHardware gpu, int coreCount)
         {
             if (cpu == null || coreCount == 0)
                 return null;
 
-            var sensors = EnumerateSensors(cpu).Where(sensor => sensor.SensorType == SensorType.Power);
             float? package = null;
-            var cores = new Dictionary<int, float>();
-            foreach (var sensor in sensors)
+            _corePowers.Clear();
+            foreach (var sensor in GetSensors(cpu))
             {
-                if (sensor.Value is not float value || !float.IsFinite(value) || value < 0)
+                if (sensor.SensorType != SensorType.Power || sensor.Value is not float value || !float.IsFinite(value) || value < 0)
                     continue;
 
                 string name = sensor.Name;
@@ -286,15 +474,17 @@ namespace Universal_x86_Tuning_Utility.Services
                 if (number.EndsWith(" (SMU)", StringComparison.Ordinal))
                     number = number[..^6];
                 if (int.TryParse(number, out int core) && core >= 0)
-                    cores.TryAdd(core, value);
+                    _corePowers.TryAdd(core, value);
             }
 
-            package ??= EnumerateSensors(gpu).FirstOrDefault(sensor =>
+            package ??= GetSensors(gpu).FirstOrDefault(sensor =>
                 sensor.SensorType == SensorType.Power && sensor.Name == "GPU Package")?.Value;
             if (package is not float watts || !float.IsFinite(watts) || watts <= 0 ||
-                cores.Count != coreCount)
+                _corePowers.Count != coreCount)
                 return null;
-            return Round(Math.Max(0, watts - cores.Values.Sum(value => (double)value)));
+            double total = 0;
+            foreach (float power in _corePowers.Values) total += power;
+            return Round(Math.Max(0, watts - total));
         }
 
         [UnmanagedFunctionPointer(CallingConvention.StdCall)]
@@ -307,51 +497,117 @@ namespace Universal_x86_Tuning_Utility.Services
         [DllImport("atiadlxx.dll", CallingConvention = CallingConvention.Cdecl)]
         private static extern int ADL2_Main_Control_Destroy(IntPtr context);
 
+        [StructLayout(LayoutKind.Sequential)]
+        private struct RadeonSensor
+        {
+            public int Supported;
+            public int Value;
+            public readonly int? Reading => Supported == 1 && Value is > 0 and < 150 ? Value : null;
+        }
+
+        [StructLayout(LayoutKind.Explicit, Size = 4 + 256 * 8)]
+        private struct RadeonSensorData
+        {
+            [FieldOffset(4 + 8 * 8)] public RadeonSensor Edge;
+            [FieldOffset(4 + 28 * 8)] public RadeonSensor Graphics;
+        }
+
+        [DllImport("atiadlxx.dll", CallingConvention = CallingConvention.Cdecl)]
+        private static extern int ADL2_New_QueryPMLogData_Get(IntPtr context, int adapterIndex, ref RadeonSensorData data);
+
         [DllImport("atiadlxx.dll", CallingConvention = CallingConvention.Cdecl)]
         private static extern int ADL2_Adapter_ASICFamilyType_Get(IntPtr context, int index, out int types, out int valid);
 
-        private static double ReadFirstValue(IHardware? hardware, SensorType type, params string[] names)
+        private static bool IsValidReading(SensorType type, float value) =>
+            float.IsFinite(value) && (type != SensorType.Temperature || Math.Round(value) is > 0 and < 150);
+
+        private int? ReadMetric(IHardware? hardware, SensorType type, ReadOnlySpan<string> names)
         {
+            if (hardware == null) return null;
+            int best = names.Length;
+            int? reading = null;
+            foreach (var sensor in GetSensors(hardware))
+            {
+                if (sensor.SensorType != type || sensor.Value is not float value || value < 0 || !IsValidReading(type, value))
+                    continue;
+                for (int i = 0; i < best; i++)
+                {
+                    if (!sensor.Name.Equals(names[i], StringComparison.OrdinalIgnoreCase)) continue;
+                    if (value == 0)
+                    {
+                        reading ??= 0;
+                        break;
+                    }
+                    if (i == 0) return Round(value);
+                    best = i;
+                    reading = Round(value);
+                    break;
+                }
+            }
+            return reading;
+        }
+
+        private double ReadFirstValue(IHardware? hardware, SensorType type, ReadOnlySpan<string> names) =>
+            ReadAvailableValue(hardware, type, names) ?? 0;
+
+        private double? ReadAvailableValue(IHardware? hardware, SensorType type, ReadOnlySpan<string> names)
+        {
+            double? reading = null;
             foreach (string name in names)
             {
-                double value = ReadValue(hardware, type, name);
-                if (Math.Abs(value) > double.Epsilon)
-                    return value;
+                if (TryReadValue(hardware, type, name) is not double value) continue;
+                if (Math.Abs(value) > double.Epsilon) return value;
+                reading = 0;
             }
 
-            return 0;
+            return reading;
         }
 
-        private static double ReadValue(IHardware? hardware, SensorType type, string name)
+        private double ReadValue(IHardware? hardware, SensorType type, string name) =>
+            TryReadValue(hardware, type, name) ?? 0;
+
+        private double? TryReadValue(IHardware? hardware, SensorType type, string name)
+        {
+            if (hardware is null)
+                return null;
+
+            foreach (var sensor in GetSensors(hardware))
+                if (sensor.SensorType == type && sensor.Name.Contains(name, StringComparison.OrdinalIgnoreCase) &&
+                    sensor.Value is float value && IsValidReading(type, value)) return value;
+            return null;
+        }
+
+        private double ReadAverage(IHardware? hardware, SensorType type, string name)
         {
             if (hardware is null)
                 return 0;
 
-            ISensor? sensor = EnumerateSensors(hardware).FirstOrDefault(candidate =>
-                candidate.SensorType == type && candidate.Name.Contains(name, StringComparison.OrdinalIgnoreCase));
-            return sensor?.Value ?? 0;
+            double sum = 0;
+            int count = 0;
+            foreach (var sensor in GetSensors(hardware))
+            {
+                if (sensor.SensorType != type || !sensor.Name.Contains(name, StringComparison.OrdinalIgnoreCase) ||
+                    sensor.Value is not float value) continue;
+                sum += value;
+                count++;
+            }
+            return count == 0 ? 0 : (float)(sum / count);
         }
 
-        private static double ReadAverage(IHardware? hardware, SensorType type, string name)
+        private ISensor[] GetSensors(IHardware hardware)
         {
-            if (hardware is null)
-                return 0;
+            if (_sensors.TryGetValue(hardware, out var sensors)) return sensors;
 
-            float[] values = EnumerateSensors(hardware)
-                .Where(sensor => sensor.SensorType == type && sensor.Name.Contains(name, StringComparison.OrdinalIgnoreCase) && sensor.Value.HasValue)
-                .Select(sensor => sensor.Value!.Value)
-                .ToArray();
-            return values.Length == 0 ? 0 : values.Average();
-        }
-
-        private static IEnumerable<ISensor> EnumerateSensors(IHardware hardware)
-        {
-            foreach (ISensor sensor in hardware.Sensors)
-                yield return sensor;
-
-            foreach (IHardware child in hardware.SubHardware)
-            foreach (ISensor sensor in EnumerateSensors(child))
-                yield return sensor;
+            sensors = hardware.Sensors;
+            var children = hardware.SubHardware;
+            if (children.Length != 0)
+            {
+                var all = new List<ISensor>(sensors);
+                foreach (var child in children) all.AddRange(GetSensors(child));
+                sensors = all.ToArray();
+            }
+            _sensors.Add(hardware, sensors);
+            return sensors;
         }
 
         private static int Round(double value) => (int)Math.Round(value);
@@ -369,8 +625,16 @@ namespace Universal_x86_Tuning_Utility.Services
                 if (_disposed)
                     return;
 
+                CloseRadeonMonitoring();
+                _preZenSmu.Dispose();
+                _preZen = null;
                 _computer?.Close();
                 _computer = null;
+                _preferredGpu = null;
+                _integratedRadeon = null;
+                _snapshot = null;
+                _hardware.Clear();
+                _sensors.Clear();
                 _leases.Clear();
                 _disposed = true;
             }

@@ -14,6 +14,7 @@ namespace Universal_x86_Tuning_Utility.Scripts
     {
         public static string ExtremePreset = "", PerformancePreset = "", BalPreset = "", EcoPreset = "";
         private static string cpuName = "";
+        internal static readonly (int Minimum, int Maximum)[] ProcessorStates = { (5, 70), (5, 100), (50, 100), (100, 100) };
         public static Uri uri = null;
         public static void SetPremadePresets() => SetPremadePresets(includeImages: true);
 
@@ -21,7 +22,15 @@ namespace Universal_x86_Tuning_Utility.Scripts
         {
             try
             {
-                if (Family.TYPE == Family.ProcessorType.Amd_Apu || Family.TYPE == Family.ProcessorType.Amd_Desktop_Cpu)
+                if (Family.IsPreZen || Family.TYPE == Family.ProcessorType.Unknown)
+                {
+                    if (includeImages) uri = new Uri("pack://application:,,,/Assets/config.png");
+                    EcoPreset = ProcessorStatePreset(0);
+                    BalPreset = ProcessorStatePreset(1);
+                    PerformancePreset = ProcessorStatePreset(2);
+                    ExtremePreset = ProcessorStatePreset(3);
+                }
+                else if (Family.TYPE == Family.ProcessorType.Amd_Apu || Family.TYPE == Family.ProcessorType.Amd_Desktop_Cpu)
                 {
                     cpuName = Family.CPUName.Replace("AMD", null).Replace("with", null).Replace("Mobile", null).Replace("Ryzen", null).Replace("Radeon", null).Replace("Graphics", null).Replace("Vega", null).Replace("Gfx", null);
 
@@ -271,6 +280,12 @@ namespace Universal_x86_Tuning_Utility.Scripts
             {
                 Misc.DiagnosticLogger.LogError(ex, "Failed to set premade presets");
             }
+        }
+
+        private static string ProcessorStatePreset(int index)
+        {
+            var (minimum, maximum) = ProcessorStates[index];
+            return $"--Win-CPU=-1,{maximum},-1,-1,{minimum},-1,-1 ";
         }
 
         private static void SetIntelPremadePresets(bool includeImages)

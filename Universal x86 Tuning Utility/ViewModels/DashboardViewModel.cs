@@ -86,7 +86,7 @@ namespace Universal_x86_Tuning_Utility.ViewModels
 
             _autoAdaptiveTimer.Stop();
 
-            if (Settings.Default.isStartAdpative)
+            if (Settings.Default.isStartAdpative && !Settings.Default.OpenGamesOnStartup)
             {
                 _autoAdaptiveTimer.Start();
             }
@@ -110,7 +110,7 @@ namespace Universal_x86_Tuning_Utility.ViewModels
         {
             _autoAdaptiveTimer.Stop();
 
-            if (Settings.Default.isStartAdpative)
+            if (Settings.Default.isStartAdpative && !Settings.Default.OpenGamesOnStartup)
             {
                 NavigateWithinApplication("adaptive");
             }

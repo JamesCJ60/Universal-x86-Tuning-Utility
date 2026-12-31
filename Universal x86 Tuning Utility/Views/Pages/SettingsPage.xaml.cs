@@ -28,9 +28,8 @@ public partial class SettingsPage : INavigableView<SettingsViewModel>
         cbxLanguage.SelectedItem = LocalizationService.SupportedLanguages.First(language => language.CultureName == LocalizationService.CurrentCultureName);
         cbxLogLevel.SelectedIndex = Settings.Default.DiagnosticLogLevel;
         cbPreReleases.IsChecked = Settings.Default.IncludePreReleases;
-        tbAppVerion.Text = $"Universal x86 Tuning Utility - {App.version}";
         _languageSelectionReady = true;
-        Loaded += async (_, _) => await ViewModel.ActivateAsync();
+        Loaded += async (_, _) => await System.Threading.Tasks.Task.WhenAll(ViewModel.ActivateAsync(), ViewModel.CheckWidgetAsync());
         Unloaded += (_, _) => ViewModel.Deactivate();
     }
 
@@ -43,7 +42,7 @@ public partial class SettingsPage : INavigableView<SettingsViewModel>
 
         private void cbxLogLevel_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
         {
-            if (cbxLogLevel == null)
+            if (cbxLogLevel == null || cbxLogLevel.SelectedIndex < 0 || cbxLogLevel.SelectedIndex == Settings.Default.DiagnosticLogLevel)
             {
                 return;
             }
@@ -53,7 +52,7 @@ public partial class SettingsPage : INavigableView<SettingsViewModel>
             DiagnosticLogger.ApplySettingsLevel();
         }
 
-        private void cbxLanguage_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+        private async void cbxLanguage_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
         {
             if (!_languageSelectionReady || cbxLanguage.SelectedItem is not LanguageOption language)
             {
@@ -63,6 +62,7 @@ public partial class SettingsPage : INavigableView<SettingsViewModel>
             Settings.Default.Language = language.CultureName;
             Settings.Default.Save();
             LocalizationService.SetCulture(language.CultureName);
+            await ViewModel.CheckWidgetAsync();
         }
 
         private async void btnBackupPresets_Click(object sender, RoutedEventArgs e)

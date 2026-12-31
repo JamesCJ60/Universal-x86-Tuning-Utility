@@ -36,34 +36,16 @@
 
         <ScrollViewer x:Name="mainScroll"
                       Grid.Row="1"
-                      Margin="15,9,0,0"
+                      Margin="0,9,0,0"
                       HorizontalScrollBarVisibility="Disabled"
                       VerticalScrollBarVisibility="Auto"
                       CanContentScroll="False"
                       PanningMode="VerticalOnly"
-                      IsDeferredScrollingEnabled="False"
-                      ScrollChanged="mainScroll_ScrollChanged">
+                      IsDeferredScrollingEnabled="False">
 
-            <ScrollViewer.Style>
-                <Style TargetType="{x:Type ScrollViewer}"
-                       BasedOn="{StaticResource {x:Type ScrollViewer}}">
-                    <Setter Property="Padding" Value="0" />
-
-                    <Style.Triggers>
-                        <DataTrigger Binding="{Binding ComputedVerticalScrollBarVisibility,
-                                                       RelativeSource={RelativeSource Self}}"
-                                     Value="Visible">
-                            <Setter Property="Padding" Value="0,0,12,0" />
-                        </DataTrigger>
-                    </Style.Triggers>
-                </Style>
-            </ScrollViewer.Style>
-
-            <StackPanel x:Name="mainCon"
-                        Margin="15,0,0,15">
+            <StackPanel x:Name="mainCon" Margin="18,0,18,18">
 
                 <ui:CardExpander x:Name="sdWindows"
-                                 Margin="0,0,15,0"
                                  IsEnabled="True"
                                  IsExpanded="True"
                                  Icon="{ui:SymbolIcon Desktop20}">
@@ -86,9 +68,9 @@
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
 
-                        <TextBlock Grid.Row="0" Grid.Column="0" FontWeight="DemiBold" Text="Name" />
-                        <TextBlock Grid.Row="1" Grid.Column="0" Margin="0,8,0,0" FontWeight="DemiBold" Text="Producer" />
-                        <TextBlock Grid.Row="2" Grid.Column="0" Margin="0,8,0,0" FontWeight="DemiBold" Text="Model" />
+                        <TextBlock Grid.Row="0" Grid.Column="0" FontWeight="DemiBold" TextWrapping="Wrap" Text="Name" />
+                        <TextBlock Grid.Row="1" Grid.Column="0" Margin="0,8,0,0" FontWeight="DemiBold" TextWrapping="Wrap" Text="Producer" />
+                        <TextBlock Grid.Row="2" Grid.Column="0" Margin="0,8,0,0" FontWeight="DemiBold" TextWrapping="Wrap" Text="Model" />
 
                         <TextBlock x:Name="tbDeviceName"
                                    Grid.Row="0"
@@ -111,7 +93,7 @@
                 </ui:CardExpander>
 
                 <ui:CardExpander x:Name="sdCPU"
-                                 Margin="0,8,15,0"
+                                 Margin="0,8,0,0"
                                  IsEnabled="True"
                                  IsExpanded="True"
                                  Icon="{ui:SymbolIcon DeveloperBoard20}" Visibility="{Binding Information.CPUVisibility}">
@@ -140,19 +122,21 @@
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
 
-                        <TextBlock Grid.Row="0" Grid.Column="0" FontWeight="DemiBold" Text="Processor" />
-                        <TextBlock Grid.Row="1" Grid.Column="0" Margin="0,8,0,0" FontWeight="DemiBold" Text="Producer" />
+                        <TextBlock Grid.Row="0" Grid.Column="0" FontWeight="DemiBold" TextWrapping="Wrap" Text="Processor" />
+                        <TextBlock Grid.Row="1" Grid.Column="0" Margin="0,8,0,0" FontWeight="DemiBold" TextWrapping="Wrap" Text="Producer" />
                         <TextBlock x:Name="tbCode" Grid.Row="2" Grid.Column="0" Margin="0,8,0,0" FontWeight="DemiBold" Text="Codename" TextWrapping="Wrap"  Visibility="{Binding Information.CodeVisibility}"/>
-                        <TextBlock Grid.Row="3" Grid.Column="0" Margin="0,8,0,0" FontWeight="DemiBold" Text="Caption" />
-                        <TextBlock Grid.Row="4" Grid.Column="0" Margin="0,8,0,0" FontWeight="DemiBold" Text="Cores" />
-                        <TextBlock Grid.Row="5" Grid.Column="0" Margin="0,8,0,0" FontWeight="DemiBold" Text="Threads" />
-                        <TextBlock Grid.Row="6" Grid.Column="0" Margin="0,8,0,0" FontWeight="DemiBold" Text="Base Clock" />
-                        <TextBlock Grid.Row="7" Grid.Column="0" Margin="0,8,0,0" FontWeight="DemiBold" Text="L1 Cache" />
-                        <TextBlock Grid.Row="8" Grid.Column="0" Margin="0,8,0,0" FontWeight="DemiBold" Text="L2 Cache" />
-                        <TextBlock Grid.Row="9" Grid.Column="0" Margin="0,8,0,0" FontWeight="DemiBold" Text="L3 Cache" />
-                        <TextBlock Grid.Row="10" Grid.Column="0" Margin="0,8,0,0" FontWeight="DemiBold" Text="Instructions" />
+                        <TextBlock Grid.Row="3" Grid.Column="0" Margin="0,8,0,0" FontWeight="DemiBold" TextWrapping="Wrap" Text="Caption" />
+                        <TextBlock Grid.Row="4" Grid.Column="0" Margin="0,8,0,0" FontWeight="DemiBold" TextWrapping="Wrap" Text="Cores" />
+                        <TextBlock Grid.Row="5" Grid.Column="0" Margin="0,8,0,0" FontWeight="DemiBold" TextWrapping="Wrap" Text="Threads" />
+                        <TextBlock Grid.Row="6" Grid.Column="0" Margin="0,8,0,0" FontWeight="DemiBold" TextWrapping="Wrap" Text="Base Clock" />
+                        <TextBlock Grid.Row="7" Grid.Column="0" Margin="0,8,0,0" FontWeight="DemiBold" TextWrapping="Wrap" Text="L1 Cache" />
+                        <TextBlock Grid.Row="8" Grid.Column="0" Margin="0,8,0,0" FontWeight="DemiBold" TextWrapping="Wrap" Text="L2 Cache" />
+                        <TextBlock Grid.Row="9" Grid.Column="0" Margin="0,8,0,0" FontWeight="DemiBold" TextWrapping="Wrap" Text="L3 Cache" />
+                        <TextBlock Grid.Row="10" Grid.Column="0" Margin="0,8,0,0" FontWeight="DemiBold" TextWrapping="Wrap" Text="Instructions" />
+                        <TextBlock Grid.Row="11" Grid.Column="0" Margin="0,8,0,0" FontWeight="DemiBold" TextWrapping="Wrap" Text="SMU firmware" Visibility="{Binding Information.SmuFirmwareVisibility}" />
 
                         <TextBlock x:Name="tbProcessor" Grid.Row="0" Grid.Column="2" Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextWrapping="Wrap"  Text="{Binding Information.ProcessorText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                         <TextBlock x:Name="tbProducer" Grid.Row="1" Grid.Column="2" Margin="0,8,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextWrapping="Wrap"  Text="{Binding Information.ProducerText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
@@ -165,11 +149,12 @@
                         <TextBlock x:Name="tbL2Cache" Grid.Row="8" Grid.Column="2" Margin="0,8,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextWrapping="Wrap"  Text="{Binding Information.L2CacheText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                         <TextBlock x:Name="tbL3Cache" Grid.Row="9" Grid.Column="2" Margin="0,8,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextWrapping="Wrap"  Text="{Binding Information.L3CacheText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                         <TextBlock x:Name="tbInstructions" Grid.Row="10" Grid.Column="2" Margin="0,8,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextWrapping="Wrap"  Text="{Binding Information.InstructionsText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                        <TextBlock Grid.Row="11" Grid.Column="2" Margin="0,8,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextWrapping="Wrap" Text="{Binding Information.SmuFirmware}" Visibility="{Binding Information.SmuFirmwareVisibility}" />
                     </Grid>
                 </ui:CardExpander>
 
                 <ui:CardExpander x:Name="sdRAM"
-                                 Margin="{Binding Information.RAMMargin}"
+                                 Margin="0,8,0,0"
                                  IsEnabled="True"
                                  IsExpanded="True"
                                  Icon="{ui:SymbolIcon Ram20}" Visibility="{Binding Information.RAMVisibility}">
@@ -195,11 +180,11 @@
                                 <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
 
-                            <TextBlock Grid.Row="0" Grid.Column="0" FontWeight="DemiBold" Text="Memory" />
-                            <TextBlock Grid.Row="1" Grid.Column="0" Margin="0,8,0,0" FontWeight="DemiBold" Text="Producer" />
-                            <TextBlock Grid.Row="2" Grid.Column="0" Margin="0,8,0,0" FontWeight="DemiBold" Text="Model" />
-                            <TextBlock Grid.Row="3" Grid.Column="0" Margin="0,8,0,0" FontWeight="DemiBold" Text="Width" />
-                            <TextBlock Grid.Row="4" Grid.Column="0" Margin="0,8,0,0" FontWeight="DemiBold" Text="Modules" />
+                            <TextBlock Grid.Row="0" Grid.Column="0" FontWeight="DemiBold" TextWrapping="Wrap" Text="Memory" />
+                            <TextBlock Grid.Row="1" Grid.Column="0" Margin="0,8,0,0" FontWeight="DemiBold" TextWrapping="Wrap" Text="Producer" />
+                            <TextBlock Grid.Row="2" Grid.Column="0" Margin="0,8,0,0" FontWeight="DemiBold" TextWrapping="Wrap" Text="Model" />
+                            <TextBlock Grid.Row="3" Grid.Column="0" Margin="0,8,0,0" FontWeight="DemiBold" TextWrapping="Wrap" Text="Width" />
+                            <TextBlock Grid.Row="4" Grid.Column="0" Margin="0,8,0,0" FontWeight="DemiBold" TextWrapping="Wrap" Text="Modules" />
 
                             <TextBlock x:Name="tbRAM" Grid.Row="0" Grid.Column="2" Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextWrapping="Wrap"  Text="{Binding Information.RAMText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                             <TextBlock x:Name="tbRAMProducer" Grid.Row="1" Grid.Column="2" Margin="0,8,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextWrapping="Wrap"  Text="{Binding Information.RAMProducerText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
@@ -418,7 +403,7 @@
                 </ui:CardExpander>
 
                 <ui:CardExpander x:Name="sdBattery"
-                                 Margin="0,8,15,0"
+                                 Margin="0,8,0,0"
                                  IsEnabled="True"
                                  IsExpanded="True"
                                  Icon="{ui:SymbolIcon Battery920}" Visibility="{Binding Information.BatteryVisibility}">
@@ -442,10 +427,10 @@
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
 
-                        <TextBlock Grid.Row="0" Grid.Column="0" FontWeight="DemiBold" Text="Health" />
-                        <TextBlock Grid.Row="1" Grid.Column="0" Margin="0,8,0,0" FontWeight="DemiBold" Text="Cycles" />
-                        <TextBlock Grid.Row="2" Grid.Column="0" Margin="0,8,0,0" FontWeight="DemiBold" Text="Capacity" />
-                        <TextBlock Grid.Row="3" Grid.Column="0" Margin="0,8,0,0" FontWeight="DemiBold" Text="Charge Rate" />
+                        <TextBlock Grid.Row="0" Grid.Column="0" FontWeight="DemiBold" TextWrapping="Wrap" Text="Health" />
+                        <TextBlock Grid.Row="1" Grid.Column="0" Margin="0,8,0,0" FontWeight="DemiBold" TextWrapping="Wrap" Text="Cycles" />
+                        <TextBlock Grid.Row="2" Grid.Column="0" Margin="0,8,0,0" FontWeight="DemiBold" TextWrapping="Wrap" Text="Capacity" />
+                        <TextBlock Grid.Row="3" Grid.Column="0" Margin="0,8,0,0" FontWeight="DemiBold" TextWrapping="Wrap" Text="Charge Rate" />
 
                         <TextBlock x:Name="tbHealth" Grid.Row="0" Grid.Column="2" Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextWrapping="Wrap"  Text="{Binding Information.HealthText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                         <TextBlock x:Name="tbCycle" Grid.Row="1" Grid.Column="2" Margin="0,8,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextWrapping="Wrap"  Text="{Binding Information.CycleText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>

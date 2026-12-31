@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{E7FC8F41-A8B2-409A-AF4A-74105ED2B652}</ProjectGuid>
+    <Keyword>MakeFileProj</Keyword>
+    <RootNamespace>UXTUGamebar</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0.26100.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>Makefile</ConfigurationType>
+    <PlatformToolset Condition="'$(PlatformToolset)' == ''">$(DefaultPlatformToolset)</PlatformToolset>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup>
+    <IntDir>obj\x64\$(Configuration)\</IntDir>
+    <OutDir>bin\x64\$(Configuration)\</OutDir>
+    <NMakeOutput>$(OutDir)UXTU Gamebar.msix</NMakeOutput>
+    <NMakeBuildCommandLine>powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "$(ProjectDir)Build.ps1" -Configuration $(Configuration) -CertificateThumbprint "$(GameBarCertificateThumbprint)"</NMakeBuildCommandLine>
+    <NMakeReBuildCommandLine>$(NMakeBuildCommandLine)</NMakeReBuildCommandLine>
+    <NMakeCleanCommandLine>powershell.exe -NoProfile -Command "Remove-Item -LiteralPath '$(ProjectDir)bin\x64\$(Configuration)\UXTU Gamebar.msix','$(ProjectDir)bin\x64\$(Configuration)\UXTU Gamebar.cer','$(ProjectDir)bin\x64\$(Configuration)\UXTU Gamebar.signer' -ErrorAction SilentlyContinue; exit 0"</NMakeCleanCommandLine>
+    <NMakeIncludeSearchPath>$(ProjectDir)$(IntDir)Generated;$(IncludePath)</NMakeIncludeSearchPath>
+    <AdditionalOptions>/std:c++20 /permissive- /utf-8</AdditionalOptions>
+  </PropertyGroup>
+  <ItemGroup>
+    <ClCompile Include="Widget.cpp" />
+    <ClCompile Include="Bridge.cpp" />
+    <ClInclude Include="Panel.h" />
+    <None Include="AppxManifest.xml" />
+    <None Include="Build.ps1" />
+    <None Include="Sign.ps1" />
+    <None Include="Dependencies.ps1" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <Target Name="CleanGameBarObjects" BeforeTargets="CoreClean;Rebuild">
+    <Delete Files="$(IntDir)Widget.obj;$(IntDir)Bridge.obj" />
+  </Target>
+</Project>

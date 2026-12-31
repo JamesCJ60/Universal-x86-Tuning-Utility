@@ -1,7 +1,6 @@
 using Microsoft.Diagnostics.Tracing;
 using Microsoft.Diagnostics.Tracing.Session;
 using System;
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Threading;
 
@@ -14,8 +13,9 @@ namespace Universal_x86_Tuning_Utility.Services.Performance
         private const string Win32kProvider = "Microsoft-Windows-Win32k";
         private const ulong DxgKrnlPresentKeyword = 0x0000040000000000UL;
         private const ulong Win32kGraphicsKeyword = 0x0000000000080000UL;
-        private readonly ConcurrentDictionary<int, FrameTimestampBuffer> _frames = new();
-        private readonly ConcurrentDictionary<int, double> _lastTimestamp = new();
+        private readonly object _targetLock = new();
+        private FrameTimestampBuffer? _frames;
+        private double _lastTimestamp = double.NegativeInfinity;
         private TraceEventSession? _session;
         private ETWTraceEventSource? _source;
         private Thread? _traceThread;
@@ -33,7 +33,16 @@ namespace Universal_x86_Tuning_Utility.Services.Performance
         public int TargetProcessId
         {
             get => Volatile.Read(ref _targetProcessId);
-            set => Volatile.Write(ref _targetProcessId, value);
+            set
+            {
+                if (value == TargetProcessId) return;
+                lock (_targetLock)
+                {
+                    _frames?.Clear();
+                    _lastTimestamp = double.NegativeInfinity;
+                    Volatile.Write(ref _targetProcessId, value);
+                }
+            }
         }
 
         public void Start()
@@ -74,16 +83,10 @@ namespace Universal_x86_Tuning_Utility.Services.Performance
 
         public FrameStatistics GetStatistics(int processId)
         {
-            if (processId <= 0 || !_frames.TryGetValue(processId, out FrameTimestampBuffer? buffer))
-                return default;
-
-            return buffer.Calculate(Stopwatch.GetTimestamp() * 1000d / Stopwatch.Frequency);
-        }
-
-        public void ClearProcess(int processId)
-        {
-            _frames.TryRemove(processId, out _);
-            _lastTimestamp.TryRemove(processId, out _);
+            FrameTimestampBuffer? buffer;
+            lock (_targetLock)
+                buffer = processId > 0 && processId == _targetProcessId ? _frames : null;
+            return buffer?.Calculate(Stopwatch.GetTimestamp() * 1000d / Stopwatch.Frequency) ?? default;
         }
 
         private void OnEvent(TraceEvent data)
@@ -92,20 +95,23 @@ namespace Universal_x86_Tuning_Utility.Services.Performance
             if (targetPid <= 0 || data.ProcessID != targetPid)
                 return;
 
-            bool isDxgi = data.ProviderGuid == DxgiProvider && (int)data.ID == 42;
-            bool isKernelPresent = data.ProviderGuid == DxgKrnlProvider &&
-                (data.TaskName?.Contains("Present", StringComparison.OrdinalIgnoreCase) == true ||
-                 data.TaskName?.Contains("Flip", StringComparison.OrdinalIgnoreCase) == true ||
-                 data.EventName?.Contains("Present", StringComparison.OrdinalIgnoreCase) == true);
-            bool isOpenGlPresent = data.ProviderName?.Contains("Win32k", StringComparison.OrdinalIgnoreCase) == true &&
-                (data.TaskName?.Contains("Swap", StringComparison.OrdinalIgnoreCase) == true ||
-                 data.TaskName?.Contains("Present", StringComparison.OrdinalIgnoreCase) == true ||
-                 data.EventName?.Contains("Swap", StringComparison.OrdinalIgnoreCase) == true);
+            var provider = data.ProviderGuid;
+            bool isDxgi = provider == DxgiProvider;
+            if (isDxgi)
+            {
+                if ((int)data.ID != 42) return;
+            }
+            else if (provider == DxgKrnlProvider)
+            {
+                if (data.TaskName?.Contains("Present", StringComparison.OrdinalIgnoreCase) != true &&
+                    data.TaskName?.Contains("Flip", StringComparison.OrdinalIgnoreCase) != true &&
+                    data.EventName?.Contains("Present", StringComparison.OrdinalIgnoreCase) != true) return;
+            }
+            else if (data.ProviderName?.Contains("Win32k", StringComparison.OrdinalIgnoreCase) != true ||
+                     (data.TaskName?.Contains("Swap", StringComparison.OrdinalIgnoreCase) != true &&
+                      data.TaskName?.Contains("Present", StringComparison.OrdinalIgnoreCase) != true &&
+                      data.EventName?.Contains("Swap", StringComparison.OrdinalIgnoreCase) != true)) return;
 
-            if (!isDxgi && !isKernelPresent && !isOpenGlPresent)
-                return;
-
-            FrameTimestampBuffer buffer = _frames.GetOrAdd(targetPid, _ => new FrameTimestampBuffer());
             ulong chain = 0;
             if (isDxgi)
             {
@@ -118,17 +124,25 @@ namespace Universal_x86_Tuning_Utility.Services.Performance
                 catch (ArgumentException)
                 {
                 }
-                buffer.HasDxgiEvents = true;
             }
-            else if (buffer.HasDxgiEvents)
-                return;
 
             double timestamp = data.TimeStampQPC * 1000d / Stopwatch.Frequency;
-            if (_lastTimestamp.TryGetValue(targetPid, out double last) && timestamp - last < 0.2)
-                return;
+            RecordFrame(targetPid, timestamp, chain, isDxgi);
+        }
 
-            _lastTimestamp[targetPid] = timestamp;
-            buffer.Add(timestamp, chain);
+        private void RecordFrame(int processId, double timestamp, ulong chain, bool isDxgi)
+        {
+            lock (_targetLock)
+            {
+                if (processId != _targetProcessId) return;
+                var buffer = _frames ??= new FrameTimestampBuffer();
+                if (isDxgi) buffer.HasDxgiEvents = true;
+                else if (buffer.HasDxgiEvents) return;
+                if (timestamp - _lastTimestamp < 0.2) return;
+
+                _lastTimestamp = timestamp;
+                buffer.Add(timestamp, chain);
+            }
         }
 
         private static ulong Unsigned(object? value) => value switch
@@ -157,9 +171,8 @@ namespace Universal_x86_Tuning_Utility.Services.Performance
             Thread? traceThread = Interlocked.Exchange(ref _traceThread, null);
             if (traceThread is not null && traceThread != Thread.CurrentThread)
                 traceThread.Join(TimeSpan.FromSeconds(1));
-            _frames.Clear();
-            _lastTimestamp.Clear();
             TargetProcessId = 0;
+            _frames = null;
         }
 
         public void Dispose() => Stop();

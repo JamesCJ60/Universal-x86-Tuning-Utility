@@ -73,7 +73,7 @@ namespace Universal_x86_Tuning_Utility.Scripts.Misc
             public int dmDisplayFrequency;
         }
 
-        public static string targetDisplayName = FindLaptopScreen();
+        private static readonly string? targetDisplayName = FindLaptopScreen();
         public static List<string> uniqueResolutions = GetSupportedResolutions(targetDisplayName);
         public static List<int> uniqueRefreshRates = GetSupportedRefreshRates(targetDisplayName);
 
@@ -85,9 +85,10 @@ namespace Universal_x86_Tuning_Utility.Scripts.Misc
             uniqueRefreshRates.Reverse();
         }
 
-        static List<string> GetSupportedResolutions(string targetDisplayName)
+        static List<string> GetSupportedResolutions(string? targetDisplayName)
         {
             List<string> resolutions = new List<string>();
+            if (targetDisplayName == null) return resolutions;
             DISPLAY_DEVICE displayDevice = new DISPLAY_DEVICE();
             displayDevice.cb = (uint)Marshal.SizeOf(displayDevice);
 
@@ -109,9 +110,10 @@ namespace Universal_x86_Tuning_Utility.Scripts.Misc
             return resolutions;
         }
 
-        static List<int> GetSupportedRefreshRates(string targetDisplayName)
+        static List<int> GetSupportedRefreshRates(string? targetDisplayName)
         {
             List<int> refreshRates = new List<int>();
+            if (targetDisplayName == null) return refreshRates;
             DISPLAY_DEVICE displayDevice = new DISPLAY_DEVICE();
             displayDevice.cb = (uint)Marshal.SizeOf(displayDevice);
             int displayCount = Screen.AllScreens.Length;
@@ -154,7 +156,9 @@ namespace Universal_x86_Tuning_Utility.Scripts.Misc
 
                 devMode.dmDisplayFrequency = newRefreshRate;
 
-                int result = ChangeDisplaySettingsEx(targetDisplayName, ref devMode, IntPtr.Zero, (uint)ChangeDisplaySettingsFlags.CDS_UPDATEREGISTRY, IntPtr.Zero);
+                int result = ChangeDisplaySettingsEx(targetDisplayName, ref devMode, IntPtr.Zero, (uint)ChangeDisplaySettingsFlags.CDS_TEST, IntPtr.Zero);
+                if (result == DISP_CHANGE_SUCCESSFUL)
+                    result = ChangeDisplaySettingsEx(targetDisplayName, ref devMode, IntPtr.Zero, (uint)ChangeDisplaySettingsFlags.CDS_UPDATEREGISTRY, IntPtr.Zero);
 
                 if (result == DISP_CHANGE_SUCCESSFUL)
                 {
@@ -175,16 +179,20 @@ namespace Universal_x86_Tuning_Utility.Scripts.Misc
 
         public static void ApplySettings(int newHz, bool strict = false)
         {
-            targetDisplayName = FindLaptopScreen();
-            if (newHz > 0)
-            {
-                Display.ChangeDisplaySettings(Display.targetDisplayName, newHz, strict);
-            }
-            else
+            if (newHz <= 0)
             {
                 if (strict) throw new ArgumentException("The refresh rate must be positive.");
                 Console.WriteLine("Invalid input format.");
+                return;
             }
+
+            var display = FindLaptopScreen(targetDisplayName == null);
+            if (string.IsNullOrEmpty(display))
+            {
+                if (strict) throw new InvalidOperationException("The display is unavailable.");
+                return;
+            }
+            ChangeDisplaySettings(display, newHz, strict);
         }
 
         const int DISP_CHANGE_SUCCESSFUL = 0;
@@ -210,44 +218,16 @@ namespace Universal_x86_Tuning_Utility.Scripts.Misc
             CDS_NORESET = 0x10000000
         }
 
-        public const string defaultDevice = @"\\.\DISPLAY1";
-
-        public static string? FindLaptopScreen(bool log = false)
+        private static string? FindLaptopScreen(bool allowPrimary = false)
         {
-            string? laptopScreen = null;
-            var screens = Screen.AllScreens;
             try
             {
-                var devices = GetAllDevices().ToArray();
-
-                int count = 0, displayNum = -1;
-
-                foreach (var device in devices)
-                {
-                    if (device.outputTechnology == DISPLAYCONFIG_VIDEO_OUTPUT_TECHNOLOGY.DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL ||
-                        device.outputTechnology == DISPLAYCONFIG_VIDEO_OUTPUT_TECHNOLOGY.DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED)
-                    {
-                        displayNum = count;
-                    }
-
-                    count++;
-                }
-
-                count = 0;
-                foreach (var screen in screens)
-                {
-                    if (count == displayNum) laptopScreen = screen.DeviceName;
-                    count++;
-                }
-
-                if (displayNum > 0 && count == 0) laptopScreen = defaultDevice;
+                return GetInternalDisplayName() ?? (allowPrimary ? Screen.PrimaryScreen?.DeviceName : null);
             }
-            catch (Exception ex)
+            catch (System.ComponentModel.Win32Exception)
             {
-                laptopScreen = Screen.PrimaryScreen.DeviceName;
+                return null;
             }
-
-            return laptopScreen;
         }
     }
 }

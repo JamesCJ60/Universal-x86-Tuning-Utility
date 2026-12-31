@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
+using System.ComponentModel;
 using System.Management;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -12,7 +12,6 @@ using AutoOC.Monitors;
 using Universal_x86_Tuning_Utility.Properties;
 using Universal_x86_Tuning_Utility.Scripts;
 using Universal_x86_Tuning_Utility.Scripts.Misc;
-using Universal_x86_Tuning_Utility.Scripts.UXTU_Super_Resolution;
 
 namespace Universal_x86_Tuning_Utility.Services;
 public sealed class ApplicationRuntimeService : IDisposable
@@ -20,7 +19,6 @@ public sealed class ApplicationRuntimeService : IDisposable
     private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
     private readonly DispatcherTimer _misc = new();
     private readonly DispatcherTimer autoReapply = new();
-    private readonly DispatcherTimer _restore = new();
     private readonly List<Task> _pending = new();
     private bool _started, _stopping, _reapplying;
     private bool _startupApplyPending = true;
@@ -28,29 +26,58 @@ public sealed class ApplicationRuntimeService : IDisposable
     private readonly IPresetCatalogService _presets;
     public ApplicationRuntimeService(IPresetCatalogService presets)
     {
+        GamePresetService.Suspended = true;
         _presets = presets;
-        _misc.Interval = _restore.Interval = TimeSpan.FromSeconds(1);
+        _misc.Interval = TimeSpan.FromSeconds(1);
         _misc.Tick += (_, _) => Track(RunMiscAsync());
         autoReapply.Tick += (_, _) => Track(RunReapplyAsync());
-        _restore.Tick += Controller.AutoRestore_Tick;
     }
     public Task StartAsync()
     {
         if (_started || _stopping) return Task.CompletedTask;
         _started = true;
-        autoReapply.Interval = TimeSpan.FromSeconds(Math.Max(1, Settings.Default.AutoReapplyTime));
-        _misc.Start(); autoReapply.Start(); _restore.Start();
+        Settings.Default.PropertyChanged += OnSettingChanged;
         SystemEvents.PowerModeChanged += PowerModeChanged;
         var startup = ApplyOnStartAsync();
         Track(startup);
         return startup;
     }
-    private void Track(Task task) { _pending.RemoveAll(t => t.IsCompleted); _pending.Add(task); }
+    private void OnSettingChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is not (nameof(Settings.AutoReapply) or nameof(Settings.AutoReapplyTime)
+            or nameof(Settings.isAdaptiveModeRunning) or nameof(Settings.isAutoUvCPU) or nameof(Settings.isAutoUviGPU) or null or ""))
+            return;
+
+        if (_dispatcher.CheckAccess()) UpdateTimers();
+        else if (!_dispatcher.HasShutdownStarted) _dispatcher.BeginInvoke(new Action(UpdateTimers));
+    }
+
+    private void UpdateTimers()
+    {
+        if (_stopping || _startupApplyPending || _automaticTuningSuppressed) return;
+        var settings = Settings.Default;
+        _misc.IsEnabled = Family.IsZen && (settings.isAutoUvCPU || settings.isAutoUviGPU) ||
+            cpuController != null || iGpuController != null || monitor != null;
+        var interval = TimeSpan.FromSeconds(Math.Max(1, settings.AutoReapplyTime));
+        if (autoReapply.Interval != interval) autoReapply.Interval = interval;
+        autoReapply.IsEnabled = settings.AutoReapply && !settings.isAdaptiveModeRunning;
+    }
+
+    private void Track(Task task)
+    {
+        _pending.RemoveAll(t => t.IsCompleted);
+        if (!task.IsCompletedSuccessfully) _pending.Add(task);
+    }
     private async Task RunMiscAsync()
     {
-        if (_stopping || _startupApplyPending || _automaticTuningSuppressed || miscTickRunning != 0) return;
+        if (_stopping || _startupApplyPending || _automaticTuningSuppressed ||
+            Interlocked.Exchange(ref miscTickRunning, 1) != 0) return;
         try { await MiscAsync(); }
-        finally { Interlocked.Exchange(ref miscTickRunning, 0); }
+        finally
+        {
+            Interlocked.Exchange(ref miscTickRunning, 0);
+            if (monitor == null) UpdateTimers();
+        }
     }
     private async Task RunReapplyAsync()
     {
@@ -68,6 +95,7 @@ public sealed class ApplicationRuntimeService : IDisposable
     {
         Dispose();
         await Task.WhenAll(_pending.ToArray());
+        await GamePresetService.UpdateAsync(null);
         await DisableCpuUndervoltAsync();
         await DisableIgpuUndervoltAsync();
         if ((object?)monitor is IDisposable disposable) disposable.Dispose();
@@ -77,7 +105,9 @@ public sealed class ApplicationRuntimeService : IDisposable
     public void Dispose()
     {
         _stopping = true;
-        _misc.Stop(); autoReapply.Stop(); _restore.Stop();
+        GamePresetService.Suspended = true;
+        _misc.Stop(); autoReapply.Stop();
+        Settings.Default.PropertyChanged -= OnSettingChanged;
         SystemEvents.PowerModeChanged -= PowerModeChanged;
     }
         private async Task ApplyOnStartAsync()
@@ -88,9 +118,10 @@ public sealed class ApplicationRuntimeService : IDisposable
                     return;
 
                 var savedCommands = Settings.Default.CommandString;
-                await Task.Run(GetBatteryStatus);
+                if (!string.IsNullOrWhiteSpace(Settings.Default.acCommandString) || !string.IsNullOrWhiteSpace(Settings.Default.dcCommandString))
+                    await Task.Run(GetBatteryStatus);
 
-                bool isCharging = statuscode == 2 || statuscode == 6 || statuscode == 7 || statuscode == 8;
+                bool isCharging = statuscode is 2 or 6 or 7 or 8;
                 string commands = savedCommands;
                 string? preset = null;
 
@@ -105,7 +136,7 @@ public sealed class ApplicationRuntimeService : IDisposable
                     preset = Settings.Default.dcPreset;
                 }
 
-                if (ContainsRiskyUndervolt(commands))
+                if (Family.SupportsPowerLimits && ContainsRiskyUndervolt(commands))
                 {
                     ToastNotification.ShowToastNotification(
                         LocalizationService.Get("Start-up tuning delayed"),
@@ -149,6 +180,8 @@ public sealed class ApplicationRuntimeService : IDisposable
             finally
             {
                 _startupApplyPending = false;
+                GamePresetService.Suspended = _stopping || _automaticTuningSuppressed;
+                UpdateTimers();
             }
         }
 
@@ -165,10 +198,9 @@ public sealed class ApplicationRuntimeService : IDisposable
         private static extern short GetAsyncKeyState(int virtualKey);
 
 
-        InstabilityMonitor monitor = null;
-
-        AdaptiveUndervoltController cpuController = null;
-        AdaptiveUndervoltController iGpuController = null;
+        private InstabilityMonitor? monitor;
+        private AdaptiveUndervoltController? cpuController;
+        private AdaptiveUndervoltController? iGpuController;
 
         int lastCPUUVOffset = 0;
         int lastiGPUUVOffset = 0;
@@ -178,10 +210,6 @@ public sealed class ApplicationRuntimeService : IDisposable
         {
             try
             {
-                if (Interlocked.Exchange(ref miscTickRunning, 1) != 0)
-                return;
-
-
                 try
                 {
                     await ProcessCpuUndervoltAsync();
@@ -224,7 +252,7 @@ public sealed class ApplicationRuntimeService : IDisposable
         {
             try
             {
-                if (!Settings.Default.isAutoUvCPU)
+                if (!Family.IsZen || !Settings.Default.isAutoUvCPU)
                 {
                     await DisableCpuUndervoltAsync();
                     return;
@@ -267,7 +295,7 @@ public sealed class ApplicationRuntimeService : IDisposable
         {
             try
             {
-                if (!Settings.Default.isAutoUviGPU)
+                if (!Family.IsZen || !Settings.Default.isAutoUviGPU)
                 {
                     await DisableIgpuUndervoltAsync();
                     return;
@@ -409,38 +437,17 @@ public sealed class ApplicationRuntimeService : IDisposable
             try
             {
 
-                if (_startupApplyPending || _automaticTuningSuppressed)
+                if (_startupApplyPending || _automaticTuningSuppressed || !Settings.Default.AutoReapply || Settings.Default.isAdaptiveModeRunning)
                     return;
 
-                if ((bool)Settings.Default.AutoReapply == true && (bool)Settings.Default.isAdaptiveModeRunning == false)
-                {
-                    string commands = (string)Settings.Default.CommandString;
-                    //Check if RyzenAdjArguments is populated
-                    if (commands != null && commands != "")
-                    {
-                        await RyzenAdj_To_UXTU.ReapplySavedPresetAsync(commands);
-                    }
-
-                    if (autoReapply.Interval != TimeSpan.FromSeconds((int)Settings.Default.AutoReapplyTime))
-                    {
-                        autoReapply.Stop();
-                        autoReapply.Interval = TimeSpan.FromSeconds((int)Settings.Default.AutoReapplyTime);
-                        autoReapply.Start();
-                    }
-                }
+                string commands = GamePresetService.ReapplyCommands;
+                if (!string.IsNullOrEmpty(commands))
+                    await RyzenAdj_To_UXTU.ReapplySavedPresetAsync(commands);
             }
             catch (Exception ex)
             {
                 DiagnosticLogger.LogError(ex, "Failed during auto-reapply tick");
             }
-        }
-        private static void UpdateTimerInterval(DispatcherTimer timer, int newInterval)
-        {
-            if (timer.Interval == TimeSpan.FromSeconds(newInterval)) return;
-
-            timer.Stop();
-            timer.Interval = TimeSpan.FromSeconds(newInterval);
-            timer.Start();
         }
 
         static string lastAppliedState = "";
@@ -448,6 +455,7 @@ public sealed class ApplicationRuntimeService : IDisposable
         {
             try
             {
+                if (e.Mode == PowerModes.Resume) AppliedPowerLimits.Publish(AppliedPowerLimits.Empty);
                 if (_automaticTuningSuppressed)
                     return;
 
@@ -455,33 +463,18 @@ public sealed class ApplicationRuntimeService : IDisposable
                 {
                     if (e.Mode == PowerModes.StatusChange)
                     {
-                        await Task.Run(() => GetBatteryStatus());
-                        await Task.Run(() => PremadePresets.SetPremadePresets());
+                        if ((string.IsNullOrEmpty(Settings.Default.acCommandString) || Settings.Default.acPreset == "None") &&
+                            (string.IsNullOrEmpty(Settings.Default.dcCommandString) || Settings.Default.dcPreset == "None"))
+                            return;
+
+                        await Task.Run(GetBatteryStatus);
+                        await Task.Run(PremadePresets.SetPremadePresets);
 
                         if (statuscode == 2 || statuscode == 6 || statuscode == 7 || statuscode == 8)
                         {
                             if (Settings.Default.acCommandString != null && Settings.Default.acCommandString != "" && Settings.Default.acPreset != "None")
                             {
-                                if (Settings.Default.acPreset.Contains("PM - Eco"))
-                                {
-                                    Settings.Default.premadePreset = 0;
-                                    Settings.Default.acCommandString = PremadePresets.EcoPreset;
-                                }
-                                else if (Settings.Default.acPreset.Contains("PM - Bal"))
-                                {
-                                    Settings.Default.premadePreset = 1;
-                                    Settings.Default.acCommandString = PremadePresets.BalPreset;
-                                }
-                                else if (Settings.Default.acPreset.Contains("PM - Perf"))
-                                {
-                                    Settings.Default.premadePreset = 2;
-                                    Settings.Default.acCommandString = PremadePresets.PerformancePreset;
-                                }
-                                else if (Settings.Default.acPreset.Contains("PM - Ext"))
-                                {
-                                    Settings.Default.premadePreset = 3;
-                                    Settings.Default.acCommandString = PremadePresets.ExtremePreset;
-                                }
+                                Settings.Default.acCommandString = PowerCommands(Settings.Default.acPreset, Settings.Default.acCommandString);
 
                                 Settings.Default.CommandString = Settings.Default.acCommandString;
                                 Settings.Default.Save();
@@ -495,26 +488,7 @@ public sealed class ApplicationRuntimeService : IDisposable
                         {
                             if (Settings.Default.dcCommandString != null && Settings.Default.dcCommandString != "" && Settings.Default.dcPreset != "None")
                             {
-                                if (Settings.Default.dcPreset.Contains("PM - Eco"))
-                                {
-                                    Settings.Default.premadePreset = 0;
-                                    Settings.Default.dcCommandString = PremadePresets.EcoPreset;
-                                }
-                                else if (Settings.Default.dcPreset.Contains("PM - Bal"))
-                                {
-                                    Settings.Default.premadePreset = 1;
-                                    Settings.Default.dcCommandString = PremadePresets.BalPreset;
-                                }
-                                else if (Settings.Default.dcPreset.Contains("PM - Perf"))
-                                {
-                                    Settings.Default.premadePreset = 2;
-                                    Settings.Default.dcCommandString = PremadePresets.PerformancePreset;
-                                }
-                                else if (Settings.Default.dcPreset.Contains("PM - Ext"))
-                                {
-                                    Settings.Default.premadePreset = 3;
-                                    Settings.Default.dcCommandString = PremadePresets.ExtremePreset;
-                                }
+                                Settings.Default.dcCommandString = PowerCommands(Settings.Default.dcPreset, Settings.Default.dcCommandString);
                                 Settings.Default.CommandString = Settings.Default.dcCommandString;
                                 Settings.Default.Save();
                                 await TranslatePresetAsync(Settings.Default.dcCommandString, Settings.Default.dcPreset);
@@ -531,14 +505,7 @@ public sealed class ApplicationRuntimeService : IDisposable
                         var commands = _presets.GetCommands(preset);
                         if (!string.IsNullOrWhiteSpace(commands))
                         {
-                            Settings.Default.premadePreset = preset switch
-                            {
-                                "PM - Eco Preset" => 0,
-                                "PM - Balanced Preset" => 1,
-                                "PM - Performance Preset" => 2,
-                                "PM - Extreme Preset" => 3,
-                                _ => Settings.Default.premadePreset
-                            };
+                            Settings.Default.premadePreset = PresetCatalogService.PremadeIndex(preset);
                             Settings.Default.resumeCommandString = commands;
                             Settings.Default.CommandString = commands;
                             Settings.Default.Save();
@@ -557,19 +524,26 @@ public sealed class ApplicationRuntimeService : IDisposable
         }
 
 
+        private static string PowerCommands(string? name, string commands)
+        {
+            var index = PresetCatalogService.PremadeIndex(name);
+            Settings.Default.premadePreset = index;
+            return index switch
+            {
+                0 => PremadePresets.EcoPreset,
+                1 => PremadePresets.BalPreset,
+                2 => PremadePresets.PerformancePreset,
+                3 => PremadePresets.ExtremePreset,
+                _ => commands
+            };
+        }
+
         private static Task TranslatePresetAsync(string commands, string? configuredName)
         {
-            var context = configuredName switch
-            {
-                string value when value.Contains("PM - Eco", StringComparison.Ordinal) => ("Eco Preset", true),
-                string value when value.Contains("PM - Bal", StringComparison.Ordinal) => ("Balanced Preset", true),
-                string value when value.Contains("PM - Perf", StringComparison.Ordinal) => ("Performance Preset", true),
-                string value when value.Contains("PM - Ext", StringComparison.Ordinal) => ("Extreme Preset", true),
-                string value when !string.IsNullOrWhiteSpace(value) && !string.Equals(value, "None", StringComparison.OrdinalIgnoreCase) => (value, false),
-                _ => ((string?)null, false)
-            };
-
-            return RyzenAdj_To_UXTU.TranslateAsync(commands, appliedName: context.Item1, localizeAppliedName: context.Item2);
+            var name = string.IsNullOrWhiteSpace(configuredName) || configuredName.Equals("None", StringComparison.OrdinalIgnoreCase)
+                ? null : configuredName;
+            bool premade = PresetCatalogService.PremadeIndex(name) >= 0;
+            return RyzenAdj_To_UXTU.TranslateAsync(commands, appliedName: premade ? name![5..] : name, localizeAppliedName: premade);
         }
 
 

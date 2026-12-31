@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Forms;
 using Universal_x86_Tuning_Utility.Models;
+using Universal_x86_Tuning_Utility.SuperResolution.Models;
 using Universal_x86_Tuning_Utility.ViewModels;
 using Universal_x86_Tuning_Utility.Views.Overlay;
 
@@ -27,12 +28,37 @@ namespace Universal_x86_Tuning_Utility.Services
         private PerformanceOverlayWindow? _window;
         private PerformanceOverlayViewModel? _viewModel;
 
+        private OverlayOptions? _hotkeyOptions;
+        private Hotkey _toggleOverlay;
+        private Hotkey _toggleContents;
         private DateTime _lastHotkeyUtc = DateTime.MinValue;
         private bool _contentsVisible = true;
         private bool _disposed;
 
+        internal bool IsOverlayVisible => _window?.IsVisible == true && _contentsVisible;
+
         public OverlayOptions CurrentOptions =>
             _settingsStore.Current;
+
+        internal event Action<OverlayOptions>? AppearanceChanged;
+
+        internal void SetAppearance(double? scale, double? opacity)
+        {
+            ThrowIfDisposed();
+            RunOnUiThread(() =>
+            {
+                var current = CurrentOptions;
+                var options = NormaliseForStorage(current with
+                {
+                    Scale = scale ?? current.Scale,
+                    Opacity = opacity ?? current.Opacity
+                });
+                if (options == current) return;
+                SaveOptionsIfChanged(options);
+                _viewModel?.ApplyOptions(options);
+                AppearanceChanged?.Invoke(options);
+            });
+        }
 
         public OverlayManagerService(
             OverlaySettingsStore settingsStore,
@@ -111,24 +137,16 @@ namespace Universal_x86_Tuning_Utility.Services
 
             RunOnUiThread(() =>
             {
+                bool visible = normalisedOptions.Enabled && _window?.IsVisible == true && _contentsVisible;
+                if (!visible)
+                    _viewModel?.StopMonitoring();
+
                 _viewModel?.ApplyOptions(normalisedOptions);
 
                 if (!normalisedOptions.Enabled)
-                {
-                    StopMonitoring();
                     _window?.Hide();
-                    return;
-                }
-
-                if (_window?.IsVisible == true &&
-                    _contentsVisible)
-                {
+                else if (visible)
                     _viewModel?.StartMonitoring();
-                }
-                else
-                {
-                    _viewModel?.StopMonitoring();
-                }
             });
         }
 
@@ -149,7 +167,6 @@ namespace Universal_x86_Tuning_Utility.Services
                 _contentsVisible = true;
 
                 _viewModel!.SetContentVisible(true);
-                _viewModel.StartMonitoring();
 
                 if (!_window!.IsVisible)
                     _window.Show();
@@ -163,7 +180,7 @@ namespace Universal_x86_Tuning_Utility.Services
 
             RunOnUiThread(() =>
             {
-                StopMonitoring();
+                _viewModel?.StopMonitoring();
                 _window?.Hide();
             });
         }
@@ -201,13 +218,7 @@ namespace Universal_x86_Tuning_Utility.Services
 
                 _contentsVisible = !_contentsVisible;
 
-                _viewModel!.SetContentVisible(
-                    _contentsVisible);
-
-                if (_contentsVisible)
-                    _viewModel.StartMonitoring();
-                else
-                    _viewModel.StopMonitoring();
+                _viewModel!.SetContentVisible(_contentsVisible);
             });
         }
 
@@ -215,6 +226,17 @@ namespace Universal_x86_Tuning_Utility.Services
         {
             return Hotkey.TryParse(text, out _);
         }
+
+        internal void RaiseForSuperResolution(int processId)
+        {
+            if (_window?.IsVisible != true) return;
+            _window.MoveToTargetDisplay(processId);
+            _window.Topmost = false;
+            _window.Topmost = true;
+        }
+
+        internal void UpdateSuperResolution(SessionStatistics? sample) =>
+            _viewModel?.UpdateSuperResolution(sample);
 
         private void EnsureWindow()
         {
@@ -298,23 +320,22 @@ namespace Universal_x86_Tuning_Utility.Services
                 return;
             }
 
-            OverlayOptions options =
-                _settingsStore.Current;
+            var options = _settingsStore.Current;
+            if (!ReferenceEquals(options, _hotkeyOptions))
+            {
+                Hotkey.TryParse(options.ToggleOverlayHotkey, out _toggleOverlay);
+                Hotkey.TryParse(options.ToggleContentsHotkey, out _toggleContents);
+                _hotkeyOptions = options;
+            }
 
-            if (Hotkey.TryParse(
-                    options.ToggleOverlayHotkey,
-                    out Hotkey toggleOverlay) &&
-                toggleOverlay.Matches(e))
+            if (_toggleOverlay.Matches(e))
             {
                 _lastHotkeyUtc = now;
                 ToggleOverlay();
                 return;
             }
 
-            if (Hotkey.TryParse(
-                    options.ToggleContentsHotkey,
-                    out Hotkey toggleContents) &&
-                toggleContents.Matches(e))
+            if (_toggleContents.Matches(e))
             {
                 _lastHotkeyUtc = now;
                 ToggleContents();
@@ -435,11 +456,6 @@ namespace Universal_x86_Tuning_Utility.Services
             SaveOptionsIfChanged(options);
         }
 
-        private void StopMonitoring()
-        {
-            _viewModel?.StopMonitoring();
-        }
-
         private void CloseOverlayWindow()
         {
             PerformanceOverlayWindow? window =
@@ -529,7 +545,8 @@ namespace Universal_x86_Tuning_Utility.Services
         {
             public bool Matches(KeyEventArgs e)
             {
-                return e.Control == Control &&
+                return Key != Keys.None &&
+                       e.Control == Control &&
                        e.Alt == Alt &&
                        e.Shift == Shift &&
                        e.KeyCode == Key;

@@ -1,35 +1,16 @@
-﻿using Microsoft.Win32;
+﻿using GameLib.Core;
+using Microsoft.Win32;
+using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
-using Newtonsoft.Json;
-using static System.Net.Mime.MediaTypeNames;
-using GameLib;
-using GameLib.Core;
-using System.Windows;
 using System.Threading;
+using System.Xml;
 using System.Xml.Linq;
-using Windows.Management.Deployment;
-using Windows.ApplicationModel;
-using Windows.ApplicationModel.Core;
-using System.Drawing.Drawing2D;
-using Windows.System;
-using System.Windows.Documents;
-using System.Reflection;
-using Windows.Gaming.Preview.GamesEnumeration;
-using static Universal_x86_Tuning_Utility.Scripts.Game_Manager;
-using GameLib.Plugin.RiotGames.Model;
-using System.Linq.Expressions;
-using System.Drawing;
-using System.Windows.Interop;
-using System.Windows.Media.Imaging;
-using Image = System.Drawing.Image;
-using Universal_x86_Tuning_Utility.Views.Pages;
 using Universal_x86_Tuning_Utility.Scripts.Intel_Backend;
+using Windows.Management.Deployment;
 
 namespace Universal_x86_Tuning_Utility.Scripts
 {
@@ -37,17 +18,51 @@ namespace Universal_x86_Tuning_Utility.Scripts
     {
         public class GameLauncherItem
         {
-            public string gameID { get; set; }
-            public string gameName { get; set; }
-            public string appType { get; set; }
-            public string launchCommand { get; set; }
-            public string path { get; set; }
-            public string exe { get; set; }
+            public string gameID { get; set; } = "";
+            public string gameName { get; set; } = "";
+            public string appType { get; set; } = "";
+            public string launchCommand { get; set; } = "";
+            public string path { get; set; } = "";
+            public string exe { get; set; } = "";
             public string imageLocation { get; set; } = "";
             public string iconPath { get; set; } = "";
         }
 
-        public static List<GameLauncherItem> installedGames = null;
+        private static volatile List<GameLauncherItem> _installedGames = new();
+        internal static event Action? LibraryChanged;
+        internal static IReadOnlyList<GameLauncherItem> installedGames => _installedGames;
+
+        internal static IReadOnlyList<GameLauncherItem> RefreshLibrary(bool checkPackages = false, CancellationToken token = default)
+        {
+            var previous = _installedGames;
+            if (!checkPackages && previous.Count != 0) return previous;
+            var games = syncGame_Library(checkPackages: checkPackages, token: token);
+            lock (ManualGamesLock)
+            {
+                token.ThrowIfCancellationRequested();
+                if (previous != _installedGames)
+                {
+                    if (!checkPackages) return _installedGames;
+                    games.RemoveAll(game => game.appType == "Manually added game");
+                    games.AddRange(LoadManualGames());
+                    games.Sort((left, right) => string.Compare(left.gameName, right.gameName, StringComparison.CurrentCultureIgnoreCase));
+                }
+                _installedGames = games;
+            }
+            LibraryChanged?.Invoke();
+            return games;
+        }
+
+        private static readonly GameLauncherItem[] Emulators =
+        {
+            new() { gameName = "Yuzu", path = "yuzu.exe" },
+            new() { gameName = "RPCS3", path = "rpcs3.exe" },
+            new() { gameName = "Cemu", path = "cemu.exe" },
+            new() { gameName = "Dolphin", path = "Dolphin.exe" },
+            new() { gameName = "Citra", path = "citra.exe" }
+        };
+        internal static IEnumerable<GameLauncherItem> AdaptiveGames => installedGames.Concat(Emulators);
+
         private static readonly object ManualGamesLock = new();
 
         public static void SaveManualGame(GameLauncherItem game)
@@ -66,19 +81,21 @@ namespace Universal_x86_Tuning_Utility.Scripts
                     string path = GetManualGamesPath();
                     string temporaryPath = path + ".tmp";
                     Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                    File.WriteAllText(temporaryPath, JsonConvert.SerializeObject(games, Formatting.Indented));
+                    File.WriteAllText(temporaryPath, JsonConvert.SerializeObject(games, Newtonsoft.Json.Formatting.Indented));
                     File.Move(temporaryPath, path, true);
+                    var updatedGames = _installedGames.ToList();
+                    updatedGames.RemoveAll(existing => existing.appType == game.appType && string.Equals(existing.exe, game.exe, StringComparison.OrdinalIgnoreCase));
+                    updatedGames.Add(game);
+                    _installedGames = updatedGames;
                 }
             }
             catch (Exception ex)
             {
                 Misc.DiagnosticLogger.LogError(ex, "Failed to save manually added game");
+                throw;
             }
 
-            List<GameLauncherItem> updatedGames = installedGames?.ToList() ?? new List<GameLauncherItem>();
-            updatedGames.RemoveAll(existing => string.Equals(existing.exe, game.exe, StringComparison.OrdinalIgnoreCase));
-            updatedGames.Add(game);
-            installedGames = updatedGames;
+            LibraryChanged?.Invoke();
         }
 
         private static List<GameLauncherItem> LoadManualGames()
@@ -102,241 +119,274 @@ namespace Universal_x86_Tuning_Utility.Scripts
 
         private static string GetManualGamesPath() => Path.Combine(Universal_x86_Tuning_Utility.Properties.Settings.Default.Path, "manualGames.json");
 
-        public static List<GameLauncherItem> syncGame_Library(bool isAdaptive = false)
+        private static readonly Func<LauncherOptions, ILauncher>[] LauncherFactories =
         {
+            options => new GameLib.Plugin.BattleNet.BattleNetLauncher(options),
+            options => new GameLib.Plugin.Epic.EpicLauncher(options),
+            options => new GameLib.Plugin.Gog.GogLauncher(options),
+            options => new GameLib.Plugin.Origin.OriginLauncher(options),
+            options => new GameLib.Plugin.RiotGames.RiotGamesLauncher(options),
+            options => new GameLib.Plugin.Rockstar.RockstarLauncher(options),
+            options => new GameLib.Plugin.Steam.SteamLauncher(options),
+            options => new GameLib.Plugin.Ubisoft.UbisoftLauncher(options)
+        };
+
+        private static List<GameLauncherItem> LoadLauncherGames(Func<LauncherOptions, ILauncher> createLauncher, CancellationToken token)
+        {
+            var games = new List<GameLauncherItem>();
+            ILauncher? launcher = null;
             try
             {
-                List<GameLauncherItem> list = new List<GameLauncherItem>();
-                //gamelauncher
-                LauncherManager gameLauncher = new LauncherManager(new GameLib.Core.LauncherOptions() { QueryOnlineData = false });
-
-                GameLauncherItem extraApps = new GameLauncherItem();
-
-                foreach (var launcher in gameLauncher.GetLaunchers())
+                launcher = createLauncher(new LauncherOptions { QueryOnlineData = false });
+                launcher.Refresh(token);
+                foreach (var game in launcher.Games)
                 {
-                    switch (launcher.Name)
+                    token.ThrowIfCancellationRequested();
+                    try
                     {
-                        case "Steam":
-                            foreach (var game in launcher.Games)
+                        if (string.IsNullOrWhiteSpace(game.Name) || (launcher.Name == "Steam" && game.Id == "228980"))
+                            continue;
+
+                        var directory = game.InstallDir ?? string.Empty;
+                        var id = game.Id;
+                        var launcherName = launcher.Name;
+                        var command = game.LaunchString ?? string.Empty;
+                        if (launcherName is "Origin" or "Rockstar Games" or "Ubisoft Connect" or "Battle.net")
+                        {
+                            if (!Path.IsPathFullyQualified(directory) || !Directory.Exists(directory)) continue;
+                            directory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
+                            if (launcherName == "Origin" && EaContentIds(directory) is string contentIds)
                             {
-                                if (!game.Name.Contains("Steamworks") && !game.Name.Contains("SteamVR") && !game.Name.Contains("Google Earth") && !game.Name.Contains("Wallpaper Engine") && !game.Name.Contains("tModLoader") && !game.Name.Contains("- Original Soundtrack"));
-                                {
-                                    if (game.Id != "228980")
-                                    {
-                                        GameLauncherItem launcherItem = new GameLauncherItem();
-                                        launcherItem.gameName = game.Name;
-                                        launcherItem.gameID = game.Id;
-                                        launcherItem.launchCommand = game.LaunchString;
-                                        //launcherItem.iconPath = game.ExecutableIcon;
-
-                                        if (game.Executables.Count() == 1)
-                                        {
-                                            launcherItem.path = game.InstallDir;
-                                            launcherItem.exe = Path.GetFileNameWithoutExtension(game.Executables.First());
-                                        }
-                                        else
-                                        {
-
-                                            string[] array = launcherItem.gameName.Split(' ');
-                                            foreach (string exe in game.Executables)
-                                            {
-
-                                                string exeName = Path.GetFileNameWithoutExtension(exe);
-                                                if (game.Name.Contains("Call of duty", StringComparison.OrdinalIgnoreCase))
-                                                {
-                                                    if (exeName.Contains("cod", StringComparison.OrdinalIgnoreCase))
-                                                    {
-                                                        launcherItem.path = game.InstallDir;
-                                                        launcherItem.exe = exeName;
-                                                        break;
-                                                    }
-                                                }
-                                                foreach (string arr in array)
-                                                {
-                                                    if (exeName.Contains(arr, StringComparison.OrdinalIgnoreCase))
-                                                    {
-                                                        launcherItem.path = game.InstallDir;
-                                                        launcherItem.exe = exeName;
-                                                        break;
-                                                    }
-                                                }
-                                                if (launcherItem.path != null) { break; }
-                                            }
-                                        }
-                                        if (launcherItem.path == "" || launcherItem.exe == "")
-                                        {
-                                            launcherItem.path = Path.GetFileNameWithoutExtension(game.Executables.Last());
-                                            launcherItem.exe = Path.GetFileNameWithoutExtension(game.Executables.Last());
-                                        }
-
-
-                                        launcherItem.appType = launcher.Name;
-                                        list.Add(launcherItem);
-                                    }
-
-                                }
+                                id = contentIds;
+                                launcherName = "EA app";
                             }
-                            break;
-                        case "Battle.net":
-                            foreach (var game in launcher.Games)
-                            {
-                                GameLauncherItem launcherItem = new GameLauncherItem();
-                                launcherItem.gameName = game.Name;
-                                launcherItem.gameID = game.Id;
-                                launcherItem.launchCommand = game.LaunchString;
-                                //launcherItem.iconPath = game.ExecutableIcon;
-                                switch (game.Name)
-                                {
-                                    case "Call of Duty Black Ops Cold War":
-                                        launcherItem.path = game.InstallDir;
-                                        launcherItem.exe = "BlackOpsColdWar";
-                                        break;
+                            if (game is GameLib.Plugin.BattleNet.Model.BattleNetGame battle)
+                                id = BattleCode(battle.ProductCode, game.Id);
+                            if (launcherName is "Rockstar Games" or "Battle.net")
+                                command = launcher.Executable ?? "";
+                        }
+                        var executable = launcher.Name switch
+                        {
+                            "Steam" => FindSteamExecutable(game),
+                            "Battle.net" when id == "ZEUS" => "BlackOpsColdWar",
+                            "Battle.net" or "Origin" or "Rockstar Games" or "Ubisoft Connect" when !string.IsNullOrWhiteSpace(game.Executable) =>
+                                Path.GetFileNameWithoutExtension(game.Executable),
+                            _ => Path.GetFileNameWithoutExtension(directory)
+                        };
 
-                                    default:
-                                        launcherItem.path = game.InstallDir;
-                                        launcherItem.exe = Path.GetFileNameWithoutExtension(launcherItem.path);
-                                        break;
-                                }
-
-                                launcherItem.appType = launcher.Name;
-                                list.Add(launcherItem);
-
-
-
-                            }
-                            break;
-                        case "Epic Games":
-                            foreach (var game in launcher.Games)
-                            {
-                                GameLauncherItem launcherItem = new GameLauncherItem();
-                                launcherItem.gameName = game.Name;
-                                launcherItem.gameID = game.Id;
-                                launcherItem.launchCommand = game.LaunchString;
-                                launcherItem.path = game.InstallDir;
-                                //launcherItem.iconPath = game.ExecutableIcon;
-                                launcherItem.exe = Path.GetFileNameWithoutExtension(launcherItem.path);
-                                launcherItem.appType = launcher.Name;
-                                list.Add(launcherItem);
-
-                            }
-                            break;
-
-                        default:
-                            foreach (var game in launcher.Games)
-                            {
-                                GameLauncherItem launcherItem = new GameLauncherItem();
-                                launcherItem.gameName = game.Name;
-                                launcherItem.gameID = game.Id;
-                                launcherItem.launchCommand = game.LaunchString;
-                                launcherItem.path = game.InstallDir;
-                                launcherItem.exe = Path.GetFileNameWithoutExtension(launcherItem.path);
-                                launcherItem.appType = launcher.Name;
-                                //launcherItem.iconPath = game.ExecutableIcon;
-                                list.Add(launcherItem);
-                            }
-                            break;
-
+                        games.Add(new GameLauncherItem
+                        {
+                            gameName = game.Name,
+                            gameID = id,
+                            launchCommand = command,
+                            path = directory,
+                            exe = executable,
+                            appType = launcherName
+                        });
                     }
-
+                    catch (Exception error)
+                    {
+                        Misc.DiagnosticLogger.LogError(error, $"Failed to read a game from {launcher.GetType().Name}");
+                    }
                 }
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+            catch (Exception error)
+            {
+                Misc.DiagnosticLogger.LogError(error, $"Failed to load games from {launcher?.GetType().Name ?? "a launcher plugin"}");
+            }
+            return games;
+        }
 
-                //microsoft store apps below
+        private static string BattleCode(string? product, string id)
+        {
+            var code = string.IsNullOrWhiteSpace(product) ? id : product;
+            return code.ToLowerInvariant() switch
+            {
+                "fenris" => "Fen",
+                "wow_classic" => "WoWC",
+                "prometheus" => "Pro",
+                "diablo3" => "D3",
+                "hs_beta" => "WTCG",
+                "heroes" => "Hero",
+                "viper" => "VIPR",
+                "lazarus" => "LAZR",
+                _ => code
+            };
+        }
 
-                PackageManager packageManager = new PackageManager();
-                IEnumerable<Windows.ApplicationModel.Package> packages = packageManager.FindPackages();
+        private static bool IsProductId(string value) => value.Length is > 0 and <= 128 &&
+            value.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.' or ':');
 
-                DriveInfo[] allDrives = DriveInfo.GetDrives();
+        private static string? EaContentIds(string directory)
+        {
+            var file = Path.Combine(directory, "__Installer", "installerdata.xml");
+            if (!File.Exists(file)) return null;
+            try
+            {
+                using var xml = XmlReader.Create(file, new XmlReaderSettings
+                {
+                    DtdProcessing = DtdProcessing.Prohibit,
+                    XmlResolver = null,
+                    MaxCharactersInDocument = 4_000_000
+                });
+                var ids = XDocument.Load(xml).Descendants()
+                    .Where(x => x.Name.LocalName.Equals("contentID", StringComparison.OrdinalIgnoreCase))
+                    .Select(x => x.Value.Trim()).Where(IsProductId).Distinct(StringComparer.OrdinalIgnoreCase).Take(128);
+                var result = string.Join(",", ids);
+                return result.Length == 0 ? null : result;
+            }
+            catch (Exception ex) when (ex is XmlException or IOException or UnauthorizedAccessException)
+            {
+                return null;
+            }
+        }
 
-                foreach (DriveInfo d in allDrives)
+        private static void AddClientGames(List<GameLauncherItem> games, CancellationToken token)
+        {
+            var paths = new HashSet<string>(games.Where(game => !string.IsNullOrWhiteSpace(game.path))
+                .Select(game => Path.TrimEndingDirectorySeparator(game.path)), StringComparer.OrdinalIgnoreCase);
+            foreach (var view in new[] { RegistryView.Registry32, RegistryView.Registry64 })
+            {
+                using var hive = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view);
+                foreach (var branch in new[] { @"SOFTWARE\Origin Games", @"SOFTWARE\EA Games", @"SOFTWARE\Ubisoft\Launcher\Installs" })
                 {
                     try
                     {
-                        string xboxGameDirectory = Path.Combine(d.Name, "XboxGames");
-                        string[] filesInDirectory;
-                        if (Directory.Exists(xboxGameDirectory))
+                        using var root = hive.OpenSubKey(branch);
+                        if (root == null) continue;
+                        var ubisoft = branch.EndsWith(@"\Installs", StringComparison.Ordinal);
+                        foreach (var key in root.GetSubKeyNames())
                         {
-                            filesInDirectory = Directory.GetDirectories(xboxGameDirectory);
-
-                            if (filesInDirectory.Length > 0)
+                            token.ThrowIfCancellationRequested();
+                            if (ubisoft && !uint.TryParse(key, out _)) continue;
+                            using var record = root.OpenSubKey(key);
+                            var path = (record?.GetValue("InstallDir") as string ?? record?.GetValue("Install Dir") as string)?.Trim('"');
+                            if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path) || !Directory.Exists(path)) continue;
+                            path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+                            if (paths.Contains(path)) continue;
+                            var id = ubisoft ? key : EaContentIds(path);
+                            if (id == null && branch == @"SOFTWARE\Origin Games" && IsProductId(key)) id = key;
+                            if (id == null) continue;
+                            var displayName = record?.GetValue("DisplayName") as string;
+                            paths.Add(path);
+                            games.Add(new GameLauncherItem
                             {
-                                string[] strings = filesInDirectory.Select(x => Path.GetFileName(x)).ToArray();
-
-                                if (strings.Length > 0)
-                                {
-                                    foreach (Package package in packages)
-                                    {
-                                        string install = package.InstalledLocation.Path;
-                                        string sig = package.SignatureKind.ToString();
-
-                                        if (install.Contains("WindowsApps") && sig == "Store" && package.IsFramework == false)
-                                        {
-                                            if (strings.Contains(package.DisplayName))
-                                            {
-                                                GameLauncherItem launcherItem = new GameLauncherItem();
-                                                launcherItem.gameName = package.DisplayName;
-                                                launcherItem.gameID = package.Id.FullName;
-                                                launcherItem.launchCommand = package.Id.FullName;
-                                                launcherItem.path = package.InstalledPath;
-                                                //launcherItem.exe = Path.GetFileNameWithoutExtension(launcherItem.path);
-                                                launcherItem.appType = "Microsoft Store";
-                                                launcherItem.imageLocation = package.Logo.AbsolutePath;
-                                                list.Add(launcherItem);
-
-                                            }
-
-                                        }
-
-                                    }
-                                }
-
-                            }
+                                gameID = id,
+                                gameName = string.IsNullOrWhiteSpace(displayName) ? Path.GetFileName(path) : displayName,
+                                path = path,
+                                appType = ubisoft ? "Ubisoft Connect" : "EA app"
+                            });
                         }
                     }
-                    catch (Exception ex)
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or ArgumentException)
                     {
-                        Misc.DiagnosticLogger.LogError(ex, "Failed to process game library entry");
+                        Misc.DiagnosticLogger.LogError(ex, "Failed to read installed games from " + branch);
+                    }
+                }
+            }
+        }
+
+        private static string FindSteamExecutable(IGame game)
+        {
+            var executables = game.Executables?.Where(path => !string.IsNullOrWhiteSpace(path))
+                .Select(path => Path.GetFileNameWithoutExtension(path) ?? string.Empty).ToArray();
+            if (executables == null || executables.Length == 0)
+                return string.Empty;
+            if (executables.Length == 1)
+                return executables[0];
+
+            var words = game.Name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            bool callOfDuty = game.Name.Contains("Call of duty", StringComparison.OrdinalIgnoreCase);
+            return executables.FirstOrDefault(executable =>
+                (callOfDuty && executable.Contains("cod", StringComparison.OrdinalIgnoreCase)) ||
+                words.Any(word => executable.Contains(word, StringComparison.OrdinalIgnoreCase))) ?? string.Empty;
+        }
+
+        private static void AddStoreGames(List<GameLauncherItem> games, bool checkPackages, CancellationToken token)
+        {
+            try
+            {
+                var directories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var drive in DriveInfo.GetDrives())
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (drive.DriveType != DriveType.Fixed && drive.DriveType != DriveType.Removable)
+                        continue;
+                    try
+                    {
+                        var root = Path.Combine(drive.Name, "XboxGames");
+                        if (Directory.Exists(root))
+                            foreach (var directory in Directory.EnumerateDirectories(root))
+                                directories.Add(Path.GetFileName(directory));
+                    }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                    {
+                        Misc.DiagnosticLogger.LogError(error, "Failed to read an Xbox games directory");
                     }
                 }
 
-                list.AddRange(LoadManualGames());
-                list = list.OrderBy(item => item.gameName).ToList();
+                if (directories.Count == 0 && !checkPackages)
+                    return;
 
-                if (isAdaptive)
+                foreach (var package in new PackageManager().FindPackagesForUser(string.Empty))
                 {
-                    extraApps = new GameLauncherItem();
-                    extraApps.gameName = "Yuzu";
-                    extraApps.path = "yuzu.exe";
-                    list.Add(extraApps);
+                    token.ThrowIfCancellationRequested();
+                    try
+                    {
+                        if (package.IsFramework || package.IsResourcePackage || package.IsBundle ||
+                            package.SignatureKind != Windows.ApplicationModel.PackageSignatureKind.Store ||
+                            package.Id.Name is "Microsoft.GamingApp" or "Microsoft.GamingServices" or "Microsoft.XboxApp" or
+                                "Microsoft.XboxGamingOverlay" or "Microsoft.XboxGameOverlay" or "Microsoft.XboxIdentityProvider" or
+                                "Microsoft.XboxSpeechToTextOverlay" or "Microsoft.Xbox.TCUI" ||
+                            string.IsNullOrWhiteSpace(package.DisplayName))
+                            continue;
 
-                    extraApps = new GameLauncherItem();
-                    extraApps.gameName = "RPCS3";
-                    extraApps.path = "rpcs3.exe";
-                    list.Add(extraApps);
+                        var location = package.EffectivePath;
+                        if (!directories.Contains(package.DisplayName) && !(checkPackages && IsXboxGame(location)))
+                            continue;
 
-                    extraApps = new GameLauncherItem();
-                    extraApps.gameName = "Cemu";
-                    extraApps.path = "cemu.exe";
-                    list.Add(extraApps);
-
-                    extraApps = new GameLauncherItem();
-                    extraApps.gameName = "Dolphin";
-                    extraApps.path = "Dolphin.exe";
-                    list.Add(extraApps);
-
-                    extraApps = new GameLauncherItem();
-                    extraApps.gameName = "Citra";
-                    extraApps.path = "Citra.exe";
-                    list.Add(extraApps);
+                        games.Add(new GameLauncherItem
+                        {
+                            gameName = package.DisplayName,
+                            gameID = package.Id.FullName,
+                            launchCommand = package.Id.FullName,
+                            path = location,
+                            appType = "Microsoft Store",
+                            imageLocation = package.Logo?.LocalPath ?? string.Empty
+                        });
+                    }
+                    catch (Exception error)
+                    {
+                        Misc.DiagnosticLogger.LogError(error, "Failed to read a Microsoft Store game");
+                    }
                 }
-
-                var distinctGameLauncherItems = list.Distinct(new GameLauncherItemEqualityComparer()).ToList();
-                return distinctGameLauncherItems;
             }
-            catch (Exception ex)
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+            catch (Exception error)
             {
-                MessageBox.Show(ex.ToString());
-                return null;
+                Misc.DiagnosticLogger.LogError(error, "Failed to load Microsoft Store games");
             }
+        }
+
+        private static bool IsXboxGame(string path) =>
+            !string.IsNullOrEmpty(path) &&
+            (File.Exists(Path.Combine(path, "MicrosoftGame.config")) ||
+             File.Exists(Path.Combine(path, "Content", "MicrosoftGame.config")) ||
+             File.Exists(Path.Combine(path, "xboxservices.config")));
+
+        public static List<GameLauncherItem> syncGame_Library(bool isAdaptive = false, bool checkPackages = false, CancellationToken token = default)
+        {
+            var games = LauncherFactories.AsParallel().WithCancellation(token).SelectMany(factory => LoadLauncherGames(factory, token)).ToList();
+            if (checkPackages) AddClientGames(games, token);
+            AddStoreGames(games, checkPackages, token);
+            token.ThrowIfCancellationRequested();
+            games.AddRange(LoadManualGames());
+            games = games.OrderBy(game => game.gameName).ToList();
+
+            if (isAdaptive) games.AddRange(Emulators);
+
+            return games.Distinct(new GameLauncherItemEqualityComparer()).ToList();
         }
 
         public static void LaunchApp(string gameID, string appType, string launchcommand, string appLocation)
@@ -355,36 +405,26 @@ namespace Universal_x86_Tuning_Utility.Scripts
                 {
                     switch (appType)
                     {
+                        case "Epic":
                         case "Epic Games":
-                            RunLaunchString(launchcommand);
-                            break;
                         case "Steam":
                             RunLaunchString(launchcommand);
                             break;
                         case "Battle.net":
-                            string battlenetfile = Path.Combine(Environment.GetEnvironmentVariable("ProgramFiles(x86)"), "Battle.net\\Battle.net.exe");
-                            if (BattleNetRunning())
-                            {
-                                Run_CLI.RunCommand(" --exec=\"launch " + gameID.ToUpper() + "\"", false, battlenetfile, 3000, true);
-                            }
-                            else
-                            {
-
-                                RunGame(battlenetfile);
-                                Thread.Sleep(15000);
-                                Run_CLI.RunCommand(" --exec=\"launch " + gameID.ToUpper() + "\"", false, battlenetfile, 3000, true);
-
-                            }
-
+                        case "Ubisoft Connect":
+                        case "EA app":
+                        case "Origin":
+                        case "Rockstar Games":
+                            Process.Start(ClientStartInfo(gameID, appType, launchcommand, appLocation))?.Dispose();
                             break;
+                        case "GOG":
                         case "GOG Galaxy":
-                            Run_CLI.RunCommand(" /command=runGame /gameId=" + gameID, false, Path.Combine(Environment.GetEnvironmentVariable("ProgramFiles(x86)"), "GOG Galaxy", "GalaxyClient.exe"));
+                            Run_CLI.RunCommand(" /command=runGame /gameId=" + gameID, false, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "GOG Galaxy", "GalaxyClient.exe"));
 
                             break;
                         case "Microsoft Store":
                             PackageManager pm = new PackageManager();
-                            pm.FindPackage(gameID).GetAppListEntries().First().LaunchAsync();
-                            pm = null;
+                            pm.FindPackageForUser(string.Empty, gameID).GetAppListEntries().First().LaunchAsync().AsTask().GetAwaiter().GetResult();
                             break;
                         default: break;
                     }
@@ -435,33 +475,52 @@ namespace Universal_x86_Tuning_Utility.Scripts
             }
         }
 
-        public static bool BattleNetRunning()
+        private static ProcessStartInfo ClientStartInfo(string id, string client, string executable, string folder)
         {
-            Process[] pname = Process.GetProcessesByName("Battle.net.exe");
-            try
+            static ProcessStartInfo Protocol(string uri) => new(uri) { UseShellExecute = true };
+            static ProcessStartInfo Launcher(string path) => new(path)
             {
-                return pname.Length != 0;
-            }
-            finally
+                UseShellExecute = false,
+                WorkingDirectory = Path.GetDirectoryName(path)
+            };
+
+            switch (client)
             {
-                foreach (Process process in pname)
-                    process.Dispose();
+                case "EA app" when id.Split(',').All(IsProductId):
+                    return Protocol("origin2://game/launch/?offerIds=" + id);
+                case "Origin" when IsProductId(id):
+                    return Protocol("origin://launchgame/" + id);
+                case "Ubisoft Connect" when uint.TryParse(id, out var product):
+                    return Protocol($"uplay://launch/{product}/0");
+                case "Battle.net" when IsProductId(id):
+                    if (!Path.IsPathFullyQualified(executable) || !File.Exists(executable) ||
+                        !Path.GetFileName(executable).Equals("Battle.net.exe", StringComparison.OrdinalIgnoreCase))
+                        return Protocol("battlenet://" + id);
+                    var battle = Launcher(executable);
+                    battle.ArgumentList.Add("--exec=launch " + id);
+                    return battle;
+                case "Rockstar Games" when Path.IsPathFullyQualified(folder) && Directory.Exists(folder) &&
+                    Path.IsPathFullyQualified(executable) && File.Exists(executable) &&
+                    Path.GetFileName(executable).Equals("Launcher.exe", StringComparison.OrdinalIgnoreCase):
+                    var rockstar = Launcher(executable);
+                    rockstar.ArgumentList.Add("-launchTitleInFolder");
+                    rockstar.ArgumentList.Add(folder);
+                    return rockstar;
+                default:
+                    throw new InvalidOperationException(Services.LocalizationService.Get("Unable to open the link."));
             }
         }
 
         public class GameLauncherItemEqualityComparer : IEqualityComparer<GameLauncherItem>
         {
-            public bool Equals(GameLauncherItem x, GameLauncherItem y)
+            public bool Equals(GameLauncherItem? x, GameLauncherItem? y)
             {
-                // Check if two GameLauncherItems are equal based on gameID, gameName, and appType.
-                return x.gameID == y.gameID && x.gameName == y.gameName && x.appType == y.appType;
+                if (x == null || y == null) return x == y;
+                return x.gameID == y.gameID && x.gameName == y.gameName && x.appType == y.appType &&
+                       (x.appType != "Manually added game" || string.Equals(x.exe, y.exe, StringComparison.OrdinalIgnoreCase));
             }
 
-            public int GetHashCode(GameLauncherItem obj)
-            {
-                // Generate a hash code based on gameID, gameName, and appType.
-                return (obj.gameID + obj.gameName + obj.appType).GetHashCode();
-            }
+            public int GetHashCode(GameLauncherItem obj) => HashCode.Combine(obj.gameID, obj.gameName, obj.appType);
         }
 
     }

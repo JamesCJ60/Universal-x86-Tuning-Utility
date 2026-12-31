@@ -23,16 +23,12 @@ namespace Universal_x86_Tuning_Utility.Scripts
                 return;
             }
 
-            var minimumState = values.Length == 6 && int.TryParse(values[4], out var parsedMinimumState)
+            var minimumState = values.Length >= 6 && int.TryParse(values[4], out var parsedMinimumState)
                 ? parsedMinimumState
                 : -1;
-            var minimumUnparkedCores = values.Length == 6 && int.TryParse(values[5], out var parsedMinimumUnparkedCores)
+            var minimumUnparkedCores = values.Length >= 6 && int.TryParse(values[5], out var parsedMinimumUnparkedCores)
                 ? parsedMinimumUnparkedCores
                 : -1;
-            if (values.Length == 7 && int.TryParse(values[5], out parsedMinimumUnparkedCores))
-            {
-                minimumUnparkedCores = parsedMinimumUnparkedCores;
-            }
             var maximumUnparkedCores = values.Length == 7 && int.TryParse(values[6], out var parsedMaximumUnparkedCores)
                 ? parsedMaximumUnparkedCores
                 : -1;

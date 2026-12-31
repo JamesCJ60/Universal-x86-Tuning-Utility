@@ -24,8 +24,6 @@ namespace Universal_x86_Tuning_Utility.Scripts
 {
     internal class RyzenAdj_To_UXTU
     {
-        static int i = 0;
-
         [DllImport("powrprof.dll", EntryPoint = "PowerSetActiveOverlayScheme")]
         public static extern uint PowerSetActiveOverlayScheme(Guid OverlaySchemeGuid);
 
@@ -46,8 +44,18 @@ namespace Universal_x86_Tuning_Utility.Scripts
         internal static Task ReapplySavedPresetAsync(string commands) =>
             RunSeriallyAsync(() =>
             {
-                if (!Settings.Default.isAdaptiveModeRunning && string.Equals(commands.Trim(), Settings.Default.CommandString?.Trim(), StringComparison.Ordinal))
-                    TranslateCore(commands, true, false, null, false);
+                var game = GamePresetService.Active;
+                if (!Settings.Default.isAdaptiveModeRunning && commands == GamePresetService.ReapplyCommands)
+                    TranslateCore(commands, true, false, game?.PresetName, game?.LocalizePresetName ?? false,
+                        gamePreset: game, reapplySaved: true);
+                return true;
+            });
+
+        internal static Task SwitchGamePresetAsync(LastAppliedSettings? target) =>
+            RunSeriallyAsync(() =>
+            {
+                if (GamePresetService.Switch(target) is { } preset)
+                    TranslateCore(preset.Arguments, false, false, preset.PresetName, preset.LocalizePresetName, gamePreset: preset);
                 return true;
             });
 
@@ -94,10 +102,11 @@ namespace Universal_x86_Tuning_Utility.Scripts
                     continue;
                 }
                 if (!AutomationCommands.IsSupportedRaw(name, value) &&
-                    !(fromPreset && (IsPresetParameter(name) || RyzenManualTuning.IsManualCommand(name))))
+                    !(fromPreset && (IsPresetParameter(name) || Family.IsZen && RyzenManualTuning.IsManualCommand(name))))
                 {
                     if (!fromPreset) throw new ArgumentException($"Unsupported parameter or invalid value: {token}. See --list-parameters.");
                     warnings.Add($"Unsupported parameter or invalid value: {token}.");
+                    complete = false;
                     continue;
                 }
                 pending.Add(token);
@@ -112,7 +121,7 @@ namespace Universal_x86_Tuning_Utility.Scripts
                     else warnings.Add($"{token}: {issue}");
                     manualTuningFailed |= failed && RyzenManualTuning.IsManualCommand(token.Split('=', 2)[0].TrimStart('-'));
                     complete &= !failed;
-                }, prepare);
+                }, prepare, automationPreset: fromPreset);
                 if (manualTuningFailed)
                     accepted.RemoveAll(token => RyzenManualTuning.IsManualCommand(token.Split('=', 2)[0].TrimStart('-')));
             }
@@ -122,13 +131,17 @@ namespace Universal_x86_Tuning_Utility.Scripts
             return new AutomationApply(arguments, warnings.ToArray(), complete && arguments.Length != 0);
         });
 
-        private static bool IsPresetParameter(string name) => name is "UXTUSR" or "CCD-Affinity" or "Win-CPU"
-            or "ASUS-Power" or "ASUS-Eco" or "Refresh-Rate" or "ADLX-Lag" or "ADLX-Boost" or "ADLX-RSR"
-            or "ADLX-Chill" or "ADLX-Sync" or "ADLX-ImageSharp" or "NVIDIA-Clocks";
+        private static bool IsPresetParameter(string name) => Family.IsZen && name == "CCD-Affinity" ||
+            name is not ("Win-Power" or "Win-CPU" or "ASUS-MUX") && PresetCommandBuilder.IsSharedParameter(name);
 
         private static void TranslateCore(string ryzenAdjString, bool isAutoReapply, bool isAutoOC, string? appliedName, bool localizeAppliedName,
-            Action<string, string?, bool>? automation = null, Action<string>? prepare = null, bool reportHardwareFailures = false)
+            Action<string, string?, bool>? automation = null, Action<string>? prepare = null, bool reportHardwareFailures = false,
+            bool automationPreset = false, LastAppliedSettings? gamePreset = null, bool reapplySaved = false)
         {
+            var previous = AppliedPowerLimits.Current;
+            var limits = isAutoReapply || isAutoOC || (automation != null && !automationPreset)
+                ? previous : AppliedPowerLimits.Empty;
+            bool applied = false;
             try
             {
                 if (string.IsNullOrWhiteSpace(ryzenAdjString))
@@ -136,24 +149,30 @@ namespace Universal_x86_Tuning_Utility.Scripts
 
                 // A manual apply is the user's way to retry commands the firmware refused earlier.
                 // Automatic reapply and adaptive undervolt cycles keep the cache so refused commands are not retried.
-                if (!isAutoReapply && !isAutoOC)
+                if (Family.UsesSmu && !isAutoReapply && !isAutoOC)
                     SMUCommands.ResetRejectedPrereqCommands();
 
-                string normalizedCommands = ryzenAdjString.Trim();
-                string[] ryzenAdjCommands = normalizedCommands
+                string normalisedCommands = PresetCommandBuilder.NormalisePresetCommands(ryzenAdjString.Trim());
+                string[] ryzenAdjCommands = normalisedCommands
                     .Split(' ', StringSplitOptions.RemoveEmptyEntries)
                     .Distinct(StringComparer.Ordinal)
                     .ToArray();
-                string? manualBatchIssue = RyzenManualTuning.ValidateBatch(Family.FAM, ryzenAdjCommands, SMUCommands.Supports);
+                string? manualBatchIssue = Family.IsZen
+                    ? RyzenManualTuning.ValidateBatch(Family.FAM, ryzenAdjCommands, SMUCommands.Supports) : null;
+                var timing = Family.IsSmu8 ? Smu8Commands.ReadStapmTime(ryzenAdjCommands) : default;
                 bool manualTuningFailed = false;
+                bool smu8Failed = false;
 
-                DiagnosticLogger.LogDebug($"Translate string: {normalizedCommands}");
+                DiagnosticLogger.LogDebug($"Translate string: {normalisedCommands}");
                 foreach (string ryzenAdjCommand in ryzenAdjCommands)
                 {
+                        if (ryzenAdjCommand == timing.Token) continue;
+                        bool smu8Command = false;
                         try
                         {
                             int separatorIndex = ryzenAdjCommand.IndexOf('=');
                             string ryzenAdjCommandString = (separatorIndex >= 0 ? ryzenAdjCommand[..separatorIndex] : ryzenAdjCommand).TrimStart('-');
+                            if (gamePreset != null && ryzenAdjCommandString is "UXTUSR" or "ASUS-MUX") continue;
                             string ryzenAdjCommandValueString = separatorIndex >= 0 ? ryzenAdjCommand[(separatorIndex + 1)..] : "0";
                             bool isManualTuning = RyzenManualTuning.IsManualCommand(ryzenAdjCommandString);
                             if (isManualTuning && ryzenAdjCommandString != "disable-oc" &&
@@ -205,14 +224,17 @@ namespace Universal_x86_Tuning_Utility.Scripts
                             }
                             else if (ryzenAdjCommandString.Contains("NVIDIA"))
                             {
-                                NVIDIA(ryzenAdjCommandString, ryzenAdjCommandValueString, automation != null);
+                                if (NVIDIA(ryzenAdjCommandString, ryzenAdjCommandValueString, automation != null) is int watts)
+                                    limits = limits with { GpuWatts = watts };
                             }
                             else if (ryzenAdjCommandString.StartsWith("intel-", StringComparison.Ordinal))
                             {
                                 Intel_Management.ApplyCommand(ryzenAdjCommandString, ryzenAdjCommandValueString);
+                                limits = limits.WithIntelLimit(ryzenAdjCommandString, ryzenAdjCommandValueString);
                             }
                             else
                             {
+                                smu8Command = Family.IsSmu8;
                                 if (ryzenAdjCommandString == "tctl-limit")
                                 {
                                     ryzenAdjCommandString = "tctl-temp";
@@ -241,17 +263,25 @@ namespace Universal_x86_Tuning_Utility.Scripts
                                         ryzenAdjCommandValue = ConvertHsmpPsmMargin(ryzenAdjCommandValue);
                                 }
 
-                                if (!isAutoOC && (automation == null || Application.Current != null) && (ryzenAdjCommandString is "set-coall" or "set-coper" && Settings.Default.isAutoUvCPU ||
+                                if (Family.IsZen && !isAutoOC && (automation == null || Application.Current != null) && (ryzenAdjCommandString is "set-coall" or "set-coper" && Settings.Default.isAutoUvCPU ||
                                     ryzenAdjCommandString == "set-cogfx" && Settings.Default.isAutoUviGPU))
                                 {
                                     automation?.Invoke(ryzenAdjCommand, "Adaptive undervolting controls this setting.", false);
                                     continue;
                                 }
 
-                                if (SMUCommands.applySettings(ryzenAdjCommandString, ryzenAdjCommandValue))
+                                if (SMUCommands.applySettings(ryzenAdjCommandString, ryzenAdjCommandValue, timing.Seconds))
+                                {
+                                    if (ryzenAdjCommandString == "stapm-limit" && timing.Token != null)
+                                        automation?.Invoke(timing.Token, null, false);
+                                    limits = limits.WithAmdLimit(ryzenAdjCommandString, ryzenAdjCommandValue);
                                     DiagnosticLogger.LogDebug($"SMU applied: {ryzenAdjCommandString}=0x{ryzenAdjCommandValue:X}");
+                                }
                                 else
                                 {
+                                    smu8Failed |= smu8Command;
+                                    if (smu8Command && reportHardwareFailures)
+                                        throw new InvalidOperationException(ryzenAdjCommandString);
                                     if (isManualTuning)
                                         throw new InvalidOperationException("The processor did not accept this manual Ryzen tuning command.");
                                     DiagnosticLogger.LogDebug($"SMU skipped unsupported command: {ryzenAdjCommandString} on {Family.FAM}");
@@ -263,24 +293,37 @@ namespace Universal_x86_Tuning_Utility.Scripts
                         catch (Exception ex)
                         {
                             manualTuningFailed |= RyzenManualTuning.IsManualCommand(ryzenAdjCommand.Split('=', 2)[0].TrimStart('-'));
+                            smu8Failed |= smu8Command;
+                            if (reportHardwareFailures && smu8Command)
+                                throw new InvalidOperationException("The processor did not accept this setting.", ex);
                             if (reportHardwareFailures && (manualTuningFailed || ryzenAdjCommand.StartsWith("--intel-", StringComparison.Ordinal)))
                                 throw new InvalidOperationException($"{ryzenAdjCommand}: {ex.Message}", ex);
                             automation?.Invoke(ryzenAdjCommand, ex.Message, true);
                             DiagnosticLogger.LogError(ex, $"Failed to process command: {ryzenAdjCommand}");
                             continue;
                         }
+                        applied = true;
                         automation?.Invoke(ryzenAdjCommand, null, false);
                 }
 
-                if (!isAutoOC && automation == null && !manualTuningFailed)
+                if (applied && gamePreset == null && !isAutoOC && !isAutoReapply)
+                    GamePresetService.Release();
+
+                if (applied && !isAutoOC && automation == null && !manualTuningFailed && !smu8Failed)
                 {
-                    LastAppliedSettingsService.Update(normalizedCommands, appliedName, localizeAppliedName);
+                    LastAppliedSettingsService.Update(normalisedCommands, appliedName, localizeAppliedName,
+                        gamePreset?.FromAutomation == true, isGlobal: gamePreset == null && (!isAutoReapply || reapplySaved)
+                            && normalisedCommands != "--disable-oc", reapply: isAutoReapply);
                 }
             }
             catch (Exception ex)
             {
                 if (automation != null || reportHardwareFailures) throw;
                 DiagnosticLogger.LogError(ex, "Failed to translate RyzenAdj command string");
+            }
+            finally
+            {
+                if (applied && limits != previous) AppliedPowerLimits.Publish(limits);
             }
         }
 
@@ -334,18 +377,8 @@ namespace Universal_x86_Tuning_Utility.Scripts
             try
             {
                 DiagnosticLogger.LogDebug($"UXTUSR: {command}={value}");
-                string[] variables = value.Split('-');
-
                 if (command == "UXTUSR")
-                {
-                    Universal_x86_Tuning_Utility.Properties.Settings.Default.AdapterIdx = 0;
-                    Universal_x86_Tuning_Utility.Properties.Settings.Default.isMagpie = Convert.ToBoolean(variables[0]);
-                    Universal_x86_Tuning_Utility.Properties.Settings.Default.VSync = Convert.ToBoolean(variables[1]);
-                    Universal_x86_Tuning_Utility.Properties.Settings.Default.Sharpness = Convert.ToDouble(variables[2]);
-                    Universal_x86_Tuning_Utility.Properties.Settings.Default.ResMode = Convert.ToInt32(variables[3]);
-                    Universal_x86_Tuning_Utility.Properties.Settings.Default.AutoRestore = Convert.ToBoolean(variables[0]);
-                    Universal_x86_Tuning_Utility.Properties.Settings.Default.Save();
-                }
+                    SuperResolutionService.Apply(value);
             }
             catch (Exception ex)
             {
@@ -354,31 +387,27 @@ namespace Universal_x86_Tuning_Utility.Scripts
             }
         }
 
-        private static void NVIDIA(string command, string value, bool strict)
+        private static int? NVIDIA(string command, string value, bool strict)
         {
             try
             {
                 DiagnosticLogger.LogDebug($"NVIDIA: {command}={value}");
-                string[] variables = value.Split('-');
+                if (command != "NVIDIA-Clocks") return null;
+                if (!NvidiaClockSettings.TryParse(value, out var clocks))
+                    throw new FormatException("Invalid NVIDIA clock settings.");
 
-                if (command == "NVIDIA-Clocks" && variables.Length == 2) NvTuning.SetClocks(int.Parse(variables[0]), int.Parse(variables[1]));
-                else if (command == "NVIDIA-Clocks" && variables.Length == 3)
-                {
-                    NvTuning.SetMaxGPUClock(int.Parse(variables[0]));
-                    NvTuning.SetClocks(int.Parse(variables[1]), int.Parse(variables[2]));
-                }
-                else if (command == "NVIDIA-Clocks" && variables.Length == 4)
-                {
-                    NvTuning.SetMaxGPUClock(int.Parse(variables[0]));
-                    NvTuning.SetClocks(int.Parse(variables[1]), int.Parse(variables[2]));
-                    NvTuning.SetPowerLimit(int.Parse(variables[3]));
-                }
+                if (clocks.Maximum is int maximum) NvTuning.SetMaxGPUClock(maximum);
+                NvTuning.SetClocks(clocks.CoreOffset, clocks.MemoryOffset);
+                if (clocks.PowerWatts is not > 0) return null;
+                NvTuning.SetPowerLimit(clocks.PowerWatts.Value, out var confirmedWatts);
+                return confirmedWatts;
             }
             catch (Exception ex)
             {
                 if (strict) throw;
                 DiagnosticLogger.LogError(ex, "Failed to apply NVIDIA clocks");
             }
+            return null;
         }
 
         private static void ApplyAsusPowerOrEco(string command, string value)

@@ -1,11 +1,13 @@
 using System;
+using System.IO;
 using System.Threading.Tasks;
 using Universal_x86_Tuning_Utility.Scripts;
 using Universal_x86_Tuning_Utility.Scripts.Adaptive;
+using Universal_x86_Tuning_Utility.Services.Performance;
 
 namespace Universal_x86_Tuning_Utility.Services;
 
-public interface IAdaptiveControlState
+public interface IAdaptiveControlState : ISuperResolutionState
 {
     int WindowsBoostModeIndex { get; }
     bool IsWindowsMinStateEnabled { get; }
@@ -23,16 +25,16 @@ public interface IAdaptiveControlState
     double MinCpuClk { get; }
     double Temp { get; }
     double PowerLimit { get; }
+    double MinPowerLimit { get; }
+    bool IsFpsBased { get; }
+    double TargetFps { get; }
+    double Polling { get; }
     bool IsCurveEnabled { get; }
     double Curve { get; }
     bool IsTBOiGPUEnabled { get; }
+    bool IsGpuFpsBased { get; }
     double MaxGfxClk { get; }
     double MinGfxClk { get; }
-    bool IsUXTUSREnabled { get; }
-    bool IsVSyncEnabled { get; }
-    bool IsAutoCapEnabled { get; }
-    double Sharp { get; }
-    int ResScaleIndex { get; }
     bool IsRadeonGraphEnabled { get; }
     bool IsAntiLagEnabled { get; }
     bool IsRSREnabled { get; }
@@ -55,23 +57,130 @@ public interface IAdaptiveControlService
     Task UpdateAsync(IAdaptiveControlState state, AdaptiveReadings readings, bool isAsus);
 }
 
-public sealed class AdaptiveControlService : IAdaptiveControlService
+public sealed class AdaptiveControlService : IAdaptiveControlService, IDisposable
 {
     private readonly IPresetApplicationService _application;
+    private readonly IFpsMonitoringService _fps;
+    private IDisposable? _fpsLease;
+    private AdaptivePowerSession? _power;
+    private AdaptiveGpuSession? _gpu;
+    private readonly CPUControl _cpu = new();
+    private iGPUControl? _loadGpu;
+    private long _nextSettings, _nextCorrection;
+    private (Family.ProcessorType Processor, int Power, int Temperature) _commandKey;
+    private string _powerCommand = "";
 
     private string lastCPU = "", lastCO = "", lastiGPU = "";
-    public AdaptiveControlService(IPresetApplicationService application) => _application = application;
-    public void Reset() { lastCPU = lastCO = lastiGPU = ""; }
+    public AdaptiveControlService(IPresetApplicationService application, IFpsMonitoringService fps)
+    {
+        _application = application;
+        _fps = fps;
+    }
+
+    public void Reset()
+    {
+        _cpu.Reset(AppliedMilliwatts ?? (_power is { RequestedMilliwatts: > 0 } ? _power.RequestedMilliwatts : null));
+        _loadGpu = null;
+        _fpsLease?.Dispose();
+        _fpsLease = null;
+        _power?.Save();
+        _power = null;
+        _gpu?.Save();
+        _gpu = null;
+        _nextSettings = _nextCorrection = 0;
+        lastCPU = lastCO = lastiGPU = "";
+    }
+
+    public void Dispose() => Reset();
+
+    private static (bool Power, bool Gpu) Tracking(IAdaptiveControlState state)
+    {
+        if (!Family.SupportsPowerLimits || !double.IsFinite(state.TargetFps) || state.TargetFps <= 0) return default;
+        return (state.IsFpsBased, Family.IsZen && Family.TYPE == Family.ProcessorType.Amd_Apu && state.IsTBOiGPUEnabled && state.IsGpuFpsBased);
+    }
+
+    private static string HistoryPath(string name) => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "UXTU", "Adaptive", name);
+
+    private static int? AppliedMilliwatts => AppliedPowerLimits.Current.CpuWatts is > 0 and var watts
+        ? (int)Math.Round(watts * 1000) : null;
+
     public async Task UpdateAsync(IAdaptiveControlState state, AdaptiveReadings readings, bool isAsus)
     {
         try
         {
             if (readings == null) return;
-            CPUControl.UpdatePowerLimit(readings.CpuTemperature, readings.CpuLoad, (int)state.PowerLimit, 8, (int)state.Temp);
+            var (fpsPower, fpsGpu) = Tracking(state);
+            if (_fpsLease != null && (fpsPower != (_power != null) || fpsGpu != (_gpu != null))) Reset();
+            bool tracking = fpsPower || fpsGpu;
+            if (tracking)
+            {
+                _fpsLease ??= _fps.Acquire();
+                if (fpsPower) _power ??= await Task.Run(static () => new AdaptivePowerSession(HistoryPath("power.json")));
+                if (fpsGpu) _gpu ??= await Task.Run(static () => new AdaptiveGpuSession(HistoryPath("gpu.json")));
+                if (_power?.SaveDue == true) await Task.Run(_power.Save);
+                if (_gpu?.SaveDue == true) await Task.Run(_gpu.Save);
+                if (Tracking(state) != (fpsPower, fpsGpu)) return;
+            }
 
-            if (state.IsCurveEnabled == true) CPUControl.CurveOptimiserLimit(readings.CpuLoad, (int)state.Curve);
+            long now = Environment.TickCount64;
+            bool settingsDue = !tracking || now >= _nextSettings;
+            var frame = tracking ? _fps.Latest : FpsMetricsSnapshot.Empty;
+            if (!frame.IsRecent) frame = FpsMetricsSnapshot.Empty;
+            var options = AdaptivePowerSettings.From(state, readings);
+            double polling = double.IsFinite(state.Polling) ? Math.Clamp(state.Polling, .1, 8) : 2;
+            long age = now - readings.SampledAt;
+            bool fresh = age >= 0 && age <= (tracking ? 2500 : Math.Max(2500, polling * 1500));
+            int temperature = fresh && readings.HasCpuSample
+                ? Math.Max(readings.CpuTemperature, readings.GpuTemperature) : 0;
+            int? applied = AppliedMilliwatts;
+            string cpuCommand = lastCPU, gpuCommand = lastiGPU;
+            if (_gpu != null)
+            {
+                bool powerChanging = _power != null && (_power.PowerTrialActive || _power.RequestedMilliwatts != applied);
+                gpuCommand = _gpu.Update(AdaptiveGpuSettings.From(state, options), readings, frame, applied, powerChanging, now);
+            }
+            if (_power != null || settingsDue && Family.SupportsPowerLimits)
+            {
+                int power = _power?.Update(options, readings, frame, applied, now, _gpu?.WaitForClock(now) == true)
+                    ?? _cpu.UpdatePowerLimit(options, temperature, readings.CpuLoad, applied);
+                var key = (Family.TYPE, power, options.Temperature);
+                if (_commandKey != key)
+                {
+                    _commandKey = key;
+                    _powerCommand = options.Command(power);
+                }
+                cpuCommand = _powerCommand;
+                bool aboveLimit = applied > options.Maximum || applied > power &&
+                    Math.Max(readings.CpuTemperature, readings.GpuTemperature) >= options.Temperature;
+                if (!aboveLimit) _nextCorrection = 0;
+                else if (now >= _nextCorrection)
+                {
+                    _nextCorrection = now + 1000;
+                    lastCPU = "";
+                }
+                if (settingsDue && power != applied) lastCPU = "";
+            }
 
-            if (state.IsTBOiGPUEnabled == true) iGPUControl.UpdateiGPUClock((int)state.MaxGfxClk, (int)state.MinGfxClk, (int)state.Temp, readings.CpuPower, readings.CpuTemperature, readings.GpuClock, readings.GpuLoad, readings.GpuMemoryClock, readings.CpuClock, (int)state.MinCpuClk);
+            if (!settingsDue)
+            {
+                string changes = (cpuCommand != lastCPU ? cpuCommand : "") + (gpuCommand != lastiGPU ? gpuCommand : "");
+                if (changes.Length > 0) await _application.ApplyAsync(changes, isAutoReapply: true);
+                lastCPU = cpuCommand;
+                lastiGPU = gpuCommand;
+                return;
+            }
+            if (tracking) _nextSettings = now + (long)(polling * 1000);
+            bool tuneCurve = Family.UsesSmu && state.IsCurveEnabled && temperature > 0;
+
+            if (!fpsGpu)
+            {
+                bool tuneGpu = Family.IsZen && Family.TYPE == Family.ProcessorType.Amd_Apu &&
+                    state.IsTBOiGPUEnabled && !state.IsGpuFpsBased;
+                if (tuneGpu) _loadGpu ??= new iGPUControl();
+                else _loadGpu = null;
+                gpuCommand = _loadGpu?.Update(AdaptiveGpuSettings.From(state, options), readings, temperature) ?? "";
+            }
 
             var boostMode = state.WindowsBoostModeIndex > 0 ? state.WindowsBoostModeIndex - 1 : -1;
             var minState = state.IsWindowsMinStateEnabled ? (int)state.WindowsMinState : -1;
@@ -83,30 +192,18 @@ public sealed class AdaptiveControlService : IAdaptiveControlService
             string commandString = boostMode >= 0 || minState >= 0 || maxState >= 0 || frequency >= 0 || epp >= 0 || parking >= 0 || unparked >= 0
                 ? $"--Win-CPU={boostMode},{maxState},{frequency},{epp},{minState},{parking},{unparked} " : "";
 
-            commandString = commandString + $"--UXTUSR={state.IsUXTUSREnabled}-{state.IsVSyncEnabled}-{state.Sharp / 100}-{state.ResScaleIndex}-{state.IsAutoCapEnabled} ";
+            commandString += state.SuperResolution.BuildCommand(state);
 
             if (isAsus)
             {
                 if (state.AsusPowerIndex > 0) commandString = commandString + $"--ASUS-Power={state.AsusPowerIndex} ";
             }
 
-            if (CPUControl.cpuCommand != lastCPU)
-            {
-                commandString = commandString + CPUControl.cpuCommand;
-                lastCPU = CPUControl.cpuCommand;
-            }
+            if (cpuCommand != lastCPU) commandString += cpuCommand;
 
-            if (CPUControl.coCommand != null && CPUControl.coCommand != "" && state.IsCurveEnabled == true && CPUControl.coCommand != lastCO)
-            {
-                commandString = commandString + CPUControl.coCommand;
-                lastCO = CPUControl.coCommand;
-            }
-
-            if (iGPUControl.commmand != null && iGPUControl.commmand != "" && state.IsTBOiGPUEnabled == true && iGPUControl.commmand != lastiGPU)
-            {
-                commandString = commandString + iGPUControl.commmand;
-                lastiGPU = iGPUControl.commmand;
-            }
+            var curveCommand = tuneCurve ? _cpu.CurveOptimiserLimit(readings.CpuLoad, (int)state.Curve) : "";
+            if (curveCommand != lastCO) commandString += curveCommand;
+            if (gpuCommand != lastiGPU) commandString += gpuCommand;
 
             if (state.IsRadeonGraphEnabled == true)
             {
@@ -127,11 +224,12 @@ public sealed class AdaptiveControlService : IAdaptiveControlService
             }
 
             if (state.IsNVEnabled == true)
-            {
-                commandString = commandString + $"--NVIDIA-Clocks={state.NVMaxCore}-{state.NVCore}-{state.NVMem} ";
-            }
+                commandString += FormattableString.Invariant($"--NVIDIA-Clocks={state.NVMaxCore}-{state.NVCore}-{state.NVMem} ");
 
             await _application.ApplyAsync(commandString, isAutoReapply: true);
+            lastCPU = cpuCommand;
+            lastCO = curveCommand;
+            lastiGPU = gpuCommand;
         }
         catch (Exception ex) { Serilog.Log.Error(ex, "Failed to apply adaptive settings"); }
     }

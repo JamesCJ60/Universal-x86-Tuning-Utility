@@ -1,9 +1,5 @@
 ﻿using Microsoft.Toolkit.Uwp.Notifications;
 using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 using Universal_x86_Tuning_Utility.Services;
 
 namespace Universal_x86_Tuning_Utility.Scripts.Misc
@@ -14,18 +10,10 @@ namespace Universal_x86_Tuning_Utility.Scripts.Misc
         {
             try
             {
-                string iconUri = "";
-                iconUri = "pack://application:,,,/Assets/applicationIcon-1024.png";
-
-                string path = System.Reflection.Assembly.GetEntryAssembly().Location;
-                path = path.Replace("Universal x86 Tuning Utility.dll", null);
-                iconUri = path + "Assets\\icon.png";
-
                 new ToastContentBuilder()
-                   .AddText(LocalizationService.Get(title))
-                   .AddText(LocalizationService.Get(body))
-                   .AddAppLogoOverride(new Uri(iconUri))
-                   .Show();
+                    .AddText(LocalizationService.Get(title))
+                    .AddText(LocalizationService.Get(body))
+                    .Show();
             }
             catch (Exception ex)
             {

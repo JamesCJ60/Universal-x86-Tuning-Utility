@@ -71,12 +71,7 @@ internal static class AutomationCommandLine
 
     private static AutomationResult ApplyHeadless(string[] args)
     {
-        if (Settings.Default.SettingsUpgradeRequired)
-        {
-            Settings.Default.Upgrade();
-            Settings.Default.SettingsUpgradeRequired = false;
-            Settings.Default.Save();
-        }
+        Settings.Default.UpgradeIfRequired();
 
         Family.setCpuFamily();
         try
@@ -94,7 +89,7 @@ internal static class AutomationCommandLine
         finally
         {
             if (Family.TYPE == Family.ProcessorType.Intel) Intel_Management.Deinitialize();
-            else SMUCommands.RyzenAccess.Deinitialize();
+            else if (Family.UsesSmu) SMUCommands.RyzenAccess.Deinitialize();
         }
     }
 

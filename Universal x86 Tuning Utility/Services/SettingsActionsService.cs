@@ -1,8 +1,6 @@
 using System;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Net.NetworkInformation;
 using System.Threading.Tasks;
 using Microsoft.Win32.TaskScheduler;
 using Universal_x86_Tuning_Utility.Properties;
@@ -13,9 +11,8 @@ namespace Universal_x86_Tuning_Utility.Services;
 public interface ISettingsActionsService
 {
     void SetStartOnBoot(bool enabled);
-    void StartStressTest();
     Task<string?> CheckUpdateAsync();
-    Task DownloadUpdateAsync();
+    Task<bool> DownloadUpdateAsync();
 }
 
 public sealed class SettingsActionsService : ISettingsActionsService
@@ -39,34 +36,21 @@ public sealed class SettingsActionsService : ISettingsActionsService
         definition.Settings.StopIfGoingOnBatteries = false;
         definition.Settings.DisallowStartOnRemoteAppSession = false;
         definition.Triggers.Add(new LogonTrigger());
-        definition.Actions.Add(Path.ChangeExtension(System.Reflection.Assembly.GetEntryAssembly()!.Location, ".exe"));
+        definition.Actions.Add(Path.Combine(AppContext.BaseDirectory, typeof(App).Assembly.GetName().Name + ".exe"));
         scheduler.RootFolder.RegisterTaskDefinition("UXTU", definition);
-    }
-
-    public void StartStressTest()
-    {
-        var path = Path.Combine(Settings.Default.Path, "Assets", "Stress-Test", "AVX2 Stress Test.exe");
-        if (File.Exists(path)) Process.Start(new ProcessStartInfo(path))?.Dispose();
     }
 
     public async Task<string?> CheckUpdateAsync()
     {
-        using var ping = new Ping();
-        try
-        {
-            if ((await ping.SendPingAsync("8.8.8.8", 2000)).Status != IPStatus.Success)
-                throw new IOException("No internet connection!");
-        }
-        catch (PingException error) { throw new IOException("No internet connection!", error); }
         var updater = CreateUpdater();
         return await updater.IsUpdateAvailable() ? updater.NewVersion : null;
     }
 
-    public async Task DownloadUpdateAsync()
+    public async Task<bool> DownloadUpdateAsync()
     {
         var updater = CreateUpdater();
-        if (!await updater.IsUpdateAvailable()) return;
-        if (!await updater.DownloadAndInstallUpdate()) throw new IOException("The update could not be downloaded.");
+        if (!await updater.DownloadAndInstallUpdate()) return false;
         _exit.RequestExit(() => { });
+        return true;
     }
 }

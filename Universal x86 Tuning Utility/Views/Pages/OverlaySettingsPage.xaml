@@ -57,7 +57,7 @@
                         Panel.ZIndex="10"
                         Orientation="Horizontal"
                         HorizontalAlignment="Right"
-                        Margin="0,9,9,6">
+                        Margin="0,9,9,9">
                 <ui:Button HorizontalAlignment="Right"
                            VerticalAlignment="Center"
                            Margin="0,0,9,9"
@@ -96,8 +96,8 @@
                           PanningMode="VerticalOnly"
                           IsDeferredScrollingEnabled="False">
 
-                <StackPanel x:Name="mainCon" Margin="15,0,0,0">
-                    <ui:Card Padding="18" Margin="0,0,15,0">
+                <StackPanel x:Name="mainCon" Margin="18,0,18,0">
+                    <ui:Card Padding="18">
                         <StackPanel>
                             <TextBlock FontSize="17"
                                        FontWeight="Medium"
@@ -117,7 +117,7 @@
                                     <ColumnDefinition Width="240" />
                                 </Grid.ColumnDefinitions>
 
-                                <StackPanel VerticalAlignment="Center">
+                                <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
                                     <TextBlock FontWeight="SemiBold"
                                                Text="Show or hide overlay" />
                                     <TextBlock Foreground="{DynamicResource TextFillColorSecondaryBrush}"
@@ -126,7 +126,7 @@
                                 </StackPanel>
 
                                 <TextBox x:Name="ToggleOverlayHotkeyTextBox"
-                                         Grid.Column="1"
+                                         Grid.Column="1" VerticalAlignment="Center"
                                          PreviewKeyDown="HotkeyTextBox_PreviewKeyDown"
                                          IsReadOnly="True"
                                          VerticalContentAlignment="Center" />
@@ -138,7 +138,7 @@
                                     <ColumnDefinition Width="240" />
                                 </Grid.ColumnDefinitions>
 
-                                <StackPanel VerticalAlignment="Center">
+                                <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
                                     <TextBlock FontWeight="SemiBold"
                                                Text="Show or hide contents" />
                                     <TextBlock Foreground="{DynamicResource TextFillColorSecondaryBrush}"
@@ -147,7 +147,7 @@
                                 </StackPanel>
 
                                 <TextBox x:Name="ToggleContentsHotkeyTextBox"
-                                         Grid.Column="1"
+                                         Grid.Column="1" VerticalAlignment="Center"
                                          PreviewKeyDown="HotkeyTextBox_PreviewKeyDown"
                                          IsReadOnly="True"
                                          VerticalContentAlignment="Center" />
@@ -155,7 +155,7 @@
                         </StackPanel>
                     </ui:Card>
 
-                    <ui:Card Margin="0,8,15,0" Padding="18">
+                    <ui:Card Margin="0,8,0,0" Padding="18">
                         <StackPanel>
                             <TextBlock FontSize="17"
                                        FontWeight="Medium"
@@ -188,7 +188,7 @@
                         </StackPanel>
                     </ui:Card>
 
-                    <ui:Card Margin="0,8,15,9" Padding="18">
+                    <ui:Card Margin="0,8,0,0" Padding="18">
                         <StackPanel>
                             <TextBlock FontSize="17"
                                        FontWeight="Medium"
@@ -201,16 +201,16 @@
                                     <ColumnDefinition Width="90" />
                                 </Grid.ColumnDefinitions>
 
-                                <TextBlock VerticalAlignment="Center"
+                                <TextBlock VerticalAlignment="Center" Margin="0,0,12,0" TextWrapping="Wrap"
                                            Text="Overlay scale" />
                                 <Slider x:Name="ScaleSlider"
-                                        Grid.Column="1"
+                                        Grid.Column="1" VerticalAlignment="Center"
                                         Minimum="0.5"
                                         Maximum="2"
                                         TickFrequency="0.1"
                                         IsSnapToTickEnabled="True" />
                                 <TextBlock Grid.Column="2"
-                                           Margin="10,0,0,0"
+                                           Margin="12,0,0,0"
                                            VerticalAlignment="Center"
                                            Text="50–200%" />
                             </Grid>
@@ -222,16 +222,16 @@
                                     <ColumnDefinition Width="90" />
                                 </Grid.ColumnDefinitions>
 
-                                <TextBlock VerticalAlignment="Center"
+                                <TextBlock VerticalAlignment="Center" Margin="0,0,12,0" TextWrapping="Wrap"
                                            Text="Panel opacity" />
                                 <Slider x:Name="OpacitySlider"
-                                        Grid.Column="1"
+                                        Grid.Column="1" VerticalAlignment="Center"
                                         Minimum="0.25"
                                         Maximum="1"
                                         TickFrequency="0.05"
                                         IsSnapToTickEnabled="True" />
                                 <TextBlock Grid.Column="2"
-                                           Margin="10,0,0,0"
+                                           Margin="12,0,0,0"
                                            VerticalAlignment="Center"
                                            Text="25–100%" />
                             </Grid>
@@ -242,7 +242,7 @@
                                     <ColumnDefinition Width="160" />
                                 </Grid.ColumnDefinitions>
 
-                                <StackPanel>
+                                <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
                                     <TextBlock Text="Refresh interval" />
                                     <TextBlock Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                                Text="Longer intervals reduce monitoring overhead."
@@ -250,7 +250,7 @@
                                 </StackPanel>
 
                                 <ui:NumberBox x:Name="RefreshIntervalNumberBox"
-                                              Grid.Column="1"
+                                              Grid.Column="1" VerticalAlignment="Center"
                                               Minimum="100"
                                               Maximum="5000"
                                               SmallChange="100"

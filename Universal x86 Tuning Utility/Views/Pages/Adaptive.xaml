@@ -3,6 +3,7 @@
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
       xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+      xmlns:pages="clr-namespace:Universal_x86_Tuning_Utility.Views.Pages"
       xmlns:vm="clr-namespace:Universal_x86_Tuning_Utility.ViewModels"
       xmlns:loc="clr-namespace:Universal_x86_Tuning_Utility.Services"
       xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
@@ -18,8 +19,38 @@
       UseLayoutRounding="True">
 
     <Page.Resources>
+        <BooleanToVisibilityConverter x:Key="Visible" />
         <DataTemplate x:Key="PresetLabel">
             <TextBlock Text="{loc:Localise Value={Binding}, Only='Default'}" />
+        </DataTemplate>
+        <Style x:Key="SettingLabel" TargetType="TextBlock">
+            <Setter Property="FontWeight" Value="DemiBold" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <DataTemplate x:Key="FrameRateTarget">
+            <StackPanel>
+                <DockPanel HorizontalAlignment="Left" Margin="0,8,0,0">
+                    <ui:SymbolIcon DockPanel.Dock="Right" Symbol="Info20" Margin="6,0,0,0" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                   ToolTip="{loc:Localise Key='Set the frame rate that Adaptive Mode should aim for.'}" />
+                    <TextBlock x:Name="TargetFpsLabel" Style="{StaticResource SettingLabel}" Text="{loc:Localise Key='Target FPS'}" />
+                </DockPanel>
+                <Grid Margin="0,8,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="150" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <ui:NumberBox x:Name="nudTargetFps" Minimum="10" Maximum="360" SmallChange="1" MaxDecimalPlaces="0"
+                                  AutomationProperties.LabeledBy="{Binding ElementName=TargetFpsLabel}"
+                                  Value="{Binding TargetFps, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    <Slider x:Name="sdTargetFps" Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center"
+                            Minimum="10" Maximum="360" TickFrequency="1" IsSnapToTickEnabled="True"
+                            TouchDown="SizeSlider_TouchDown" AutomationProperties.LabeledBy="{Binding ElementName=TargetFpsLabel}"
+                            Value="{Binding TargetFps, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                </Grid>
+            </StackPanel>
         </DataTemplate>
         <Style TargetType="{x:Type CheckBox}"
                BasedOn="{StaticResource DefaultCheckBoxStyle}">
@@ -38,7 +69,7 @@
     </Page.Resources>
 
     <Grid>
-        <Grid Margin="15,0,0,0">
+        <Grid Margin="18,0,0,0">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
@@ -49,34 +80,43 @@
             <TextBlock
             FontSize="26"
             FontWeight="Medium"
-            Text="Adaptive Mode" Grid.Row="0" Margin="3,10,0,0"/>
+            Text="Adaptive Mode" Grid.Row="0" Margin="0,10,0,0"/>
 
             <DockPanel Grid.Row="1" Margin="0,9,18,0">
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" HorizontalAlignment="Left">
                     <TextBlock FontSize="17" FontWeight="Medium" Margin="0,0,12,0" VerticalAlignment="Center">Games/Apps:</TextBlock>
                     <ComboBox Width="225" Name="cbxPowerPreset" Height="37" ItemTemplate="{StaticResource PresetLabel}" ItemsSource="{Binding PowerPresetOptions}" SelectedItem="{Binding SelectedPresetName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"></ComboBox>
-                    <ui:Button  HorizontalAlignment="Right" VerticalAlignment="Center" Height="37" DockPanel.Dock="Bottom" Width="50" Name="btnReloadApps" ToolTip="Updates dropdown list with games/apps" Margin="9,0,0,0" Command="{Binding ReloadGamesCommand}">
-                        <ui:SymbolIcon Symbol="ArrowSync20" FontSize="24"/>
+                    <ui:Button VerticalAlignment="Center" Height="37" Width="44" Name="btnReloadApps" ToolTip="Updates dropdown list with games/apps" Margin="8,0,0,0" Command="{Binding ReloadGamesCommand}">
+                        <ui:SymbolIcon Symbol="ArrowSync20" FontSize="20"/>
                     </ui:Button>
                 </StackPanel>
             </DockPanel>
 
-            <TextBlock Grid.Row="2" Margin="0,8,0,0" Foreground="{DynamicResource TextFillColorSecondaryBrush}">Notes: Wait for profiles to load before starting mode!</TextBlock>
+            <TextBlock Grid.Row="2" Margin="0,8,18,0" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}">Notes: Wait for profiles to load before starting mode!</TextBlock>
 
-            <StackPanel Grid.Row="4" Panel.ZIndex="10" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,9,9,6">
-                <TextBlock FontSize="14" Foreground="{DynamicResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" Margin="0,0,9,9">Polling Rate</TextBlock>
-                <ui:NumberBox Margin="0,0,9,9" x:Name="nudPolling" Minimum="1" Maximum="8" Value="{Binding Polling, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" SmallChange="0.05" MaxDecimalPlaces="2"></ui:NumberBox>
-                <CheckBox Name="cbAutoSwitch" Content="Auto switch app profile" Margin="0,0,9,9" VerticalAlignment="Center" IsChecked="{Binding IsAutoSwitchEnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Command="{Binding SaveAutoSwitchCommand}"/>
-                <ui:Button HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,9,9" Height="40" DockPanel.Dock="Bottom" Width="50" Name="btnSave" ToolTip="Save current settings" IsEnabled="{Binding CanSave}" Command="{Binding SavePresetCommand}">
+            <Grid Grid.Row="4" Panel.ZIndex="10" HorizontalAlignment="Right" Margin="0,9,18,18">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock FontSize="14" Foreground="{DynamicResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" Margin="0,0,9,0">Polling Rate</TextBlock>
+                <ui:NumberBox Grid.Column="1" VerticalAlignment="Center" Margin="0,0,9,0" x:Name="nudPolling" Minimum="1" Maximum="8" Value="{Binding Polling, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" SmallChange="0.05" MaxDecimalPlaces="2"></ui:NumberBox>
+                <CheckBox Grid.Column="2" Name="cbAutoSwitch" Margin="0,0,9,0" VerticalAlignment="Center" IsChecked="{Binding IsAutoSwitchEnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Command="{Binding SaveAutoSwitchCommand}">
+                    <TextBlock Text="Auto switch app profile" TextWrapping="Wrap" />
+                </CheckBox>
+                <ui:Button Grid.Column="3" VerticalAlignment="Center" Margin="0,0,9,0" Height="40" Width="50" Name="btnSave" ToolTip="Save current settings" IsEnabled="{Binding CanSave}" Command="{Binding SavePresetCommand}">
                     <ui:SymbolIcon Symbol="Save20" FontSize="24"/>
                 </ui:Button>
-                <ui:Button HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,9,9" Height="40" DockPanel.Dock="Bottom" Width="185" Name="btnStart" IsEnabled="{Binding CanStart}" Command="{Binding ToggleAdaptiveCommand}">
+                <ui:Button Grid.Column="4" VerticalAlignment="Center" Height="40" MinWidth="185" Name="btnStart" IsEnabled="{Binding CanStart}" Command="{Binding ToggleAdaptiveCommand}">
                     <StackPanel Orientation="Horizontal">
                         <ui:SymbolIcon Name="siStartIcon" Symbol="{Binding StartIconSymbol}" FontSize="24"/>
                         <TextBlock Name="tbxStartText" VerticalAlignment="Center" Margin="9,0,0,0" Text="{loc:Localise Value={Binding StartTextText}}"></TextBlock>
                     </StackPanel>
                 </ui:Button>
-            </StackPanel>
+            </Grid>
 
             <ScrollViewer Grid.Row="3"
                           x:Name="mainScroll"
@@ -85,33 +125,13 @@
                           VerticalScrollBarVisibility="Auto"
                           CanContentScroll="False"
                           PanningMode="VerticalOnly"
-                          IsDeferredScrollingEnabled="False"
-                          ScrollChanged="mainScroll_ScrollChanged">
-                <ScrollViewer.Style>
-                    <Style TargetType="{x:Type ScrollViewer}"
-BasedOn="{StaticResource {x:Type ScrollViewer}}">
+                          IsDeferredScrollingEnabled="False">
 
-                        <Setter Property="Padding"
-     Value="0" />
-
-                        <Style.Triggers>
-                            <DataTrigger
-     Binding="{Binding ComputedVerticalScrollBarVisibility,
-                       RelativeSource={RelativeSource Self}}"
-     Value="Visible">
-
-                                <Setter Property="Padding"
-             Value="0,0,12,0" />
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </ScrollViewer.Style>
-                <StackPanel Name="mainCon">
+                <StackPanel Name="mainCon" Margin="0,0,18,0">
                     <ui:CardControl Name="sdEnabled"
                              IsEnabled="True"
                              Icon="{ui:SymbolIcon PresenceAvailable10}"
-                             VerticalAlignment="Top"
-                             Margin="0,0,15,0">
+                             VerticalAlignment="Top">
 
                         <ui:CardControl.Header>
                             <Grid>
@@ -119,13 +139,13 @@ BasedOn="{StaticResource {x:Type ScrollViewer}}">
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
                                     <TextBlock
                                         FontSize="14"
                                         FontWeight="Medium"
                                         Text="Auto Switch" />
                                     <TextBlock
-                                        FontSize="12"
+                                        FontSize="12" TextWrapping="Wrap"
                                         Foreground="{DynamicResource TextFillColorTertiaryBrush}"
                                         Text="Enable this preset for automatic switching. Can be used to exclude games/apps from auto switch."/>
                                 </StackPanel>
@@ -135,77 +155,115 @@ BasedOn="{StaticResource {x:Type ScrollViewer}}">
                             </Grid>
                         </ui:CardControl.Header>
                     </ui:CardControl>
-                <ui:CardExpander Name="sdBasic"
-            IsEnabled="True"
-            IsExpanded="False"
-            Icon="{ui:SymbolIcon Book20}" VerticalAlignment="Top" Margin="0,8,15,0">
+                <ui:CardExpander Name="sdBasic" IsExpanded="False" Icon="{ui:SymbolIcon Book20}"
+                                 Visibility="{Binding SupportsPowerLimits, Converter={StaticResource Visible}}"
+                                 VerticalAlignment="Top" Margin="0,8,0,0">
                     <ui:CardExpander.Header>
-                        <Grid>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock FontSize="14" FontWeight="Medium" TextWrapping="Wrap"
+                                       Text="{loc:Localise Key='Basic Adaptive Mode Settings'}" />
+                            <TextBlock FontSize="12" Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextWrapping="Wrap"
+                                       Text="{loc:Localise Key='Enable Adaptive Mode and set its targets.'}" />
+                        </StackPanel>
+                    </ui:CardExpander.Header>
+                    <StackPanel>
+                        <DockPanel HorizontalAlignment="Left" Margin="0,-8,0,0">
+                            <ui:SymbolIcon DockPanel.Dock="Right" Symbol="Info20" Margin="6,0,0,0" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                           ToolTip="{loc:Localise Key='Set the maximum temperature for Adaptive Mode.'}" />
+                            <TextBlock x:Name="TempLabel" Style="{StaticResource SettingLabel}" Text="{loc:Localise Key='Maximum Temperature Limit (°C)'}" />
+                        </DockPanel>
+                        <Grid Margin="0,8,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="150" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <ui:NumberBox x:Name="nudTemp" Minimum="10" Maximum="{Binding MaximumTemperature}" SmallChange="1" MaxDecimalPlaces="0"
+                                          AutomationProperties.LabeledBy="{Binding ElementName=TempLabel}"
+                                          Value="{Binding Temp, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            <Slider x:Name="sdTemp" Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center"
+                                    Minimum="10" Maximum="{Binding MaximumTemperature}" TickFrequency="1" IsSnapToTickEnabled="True"
+                                    TouchDown="SizeSlider_TouchDown" AutomationProperties.LabeledBy="{Binding ElementName=TempLabel}"
+                                    Value="{Binding Temp, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                        </Grid>
+                        <DockPanel HorizontalAlignment="Left" Margin="0,8,0,0">
+                            <ui:SymbolIcon DockPanel.Dock="Right" Symbol="Info20" Margin="6,0,0,0" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                           ToolTip="{loc:Localise Key='Set the maximum power limit for Adaptive Mode.'}" />
+                            <TextBlock x:Name="PowerLimitLabel" Style="{StaticResource SettingLabel}" Text="{loc:Localise Key='Maximum Power Limit (W)'}" />
+                        </DockPanel>
+                        <Grid Margin="0,8,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="150" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <ui:NumberBox x:Name="nudPowerLimit" Minimum="{Binding PowerLimitMinimum}" Maximum="{Binding PowerLimitMaximum}" SmallChange="1" MaxDecimalPlaces="0"
+                                          AutomationProperties.LabeledBy="{Binding ElementName=PowerLimitLabel}"
+                                          Value="{Binding PowerLimit, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            <Slider x:Name="sdPowerLimit" Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center"
+                                    Minimum="{Binding PowerLimitMinimum}" Maximum="{Binding PowerLimitMaximum}" TickFrequency="1" IsSnapToTickEnabled="True"
+                                    TouchDown="SizeSlider_TouchDown" AutomationProperties.LabeledBy="{Binding ElementName=PowerLimitLabel}"
+                                    Value="{Binding PowerLimit, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                        </Grid>
+                        <Grid Margin="0,8,0,0">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                <TextBlock
-                            FontSize="14"
-                            FontWeight="Medium"
-                            Text="Basic Adaptive Mode Settings" />
-                                <TextBlock
-                            FontSize="12"
-                            Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                            Text="Provides the ability to toggle/set adaptive mode targets."/>
+                            <StackPanel Margin="0,0,12,0" VerticalAlignment="Center">
+                                <TextBlock x:Name="FpsBasedLabel" Style="{StaticResource SettingLabel}"
+                                           Text="{loc:Localise Key='FPS-based TDP'}" />
+                                <TextBlock FontSize="12" Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextWrapping="Wrap"
+                                           Text="{loc:Localise Key='Adjusts the power limit to maintain the target frame rate.'}" />
                             </StackPanel>
+                            <ui:ToggleSwitch x:Name="tsFpsBased" Grid.Column="1" VerticalAlignment="Center" Margin="0,0,9,0"
+                                             AutomationProperties.LabeledBy="{Binding ElementName=FpsBasedLabel}"
+                                             IsChecked="{Binding IsFpsBased, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                         </Grid>
-                    </ui:CardExpander.Header>
-
-                    <StackPanel>
-                        <StackPanel Margin="0,-8,0,0">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock FontWeight="DemiBold" FontSize="13" Foreground="{DynamicResource TextFillColorPrimaryBrush}">Max Temperature Limit (°C)</TextBlock>
-                                <ui:SymbolIcon Symbol="Info20" Margin="6,0,0,-2" Foreground="{DynamicResource TextFillColorPrimaryBrush}" ToolTip="Controls the max temperature limit adaptive mode is allowed to set" VerticalAlignment="Bottom" />
-                            </StackPanel>
-
+                        <StackPanel x:Name="FpsTargets" Visibility="{Binding IsFpsBased, Converter={StaticResource Visible}}">
+                            <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource FrameRateTarget}" />
+                            <DockPanel HorizontalAlignment="Left" Margin="0,8,0,0">
+                                <ui:SymbolIcon DockPanel.Dock="Right" Symbol="Info20" Margin="6,0,0,0" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                               ToolTip="{loc:Localise Key='Set the minimum power limit for Adaptive Mode.'}" />
+                                <TextBlock x:Name="MinPowerLimitLabel" Style="{StaticResource SettingLabel}" Text="{loc:Localise Key='Minimum Power Limit (W)'}" />
+                            </DockPanel>
                             <Grid Margin="0,8,0,0">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="0" />
                                     <ColumnDefinition Width="150" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
-
-                                <ui:NumberBox Name="nudTemp" Value="{Binding Temp, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Maximum="105" Minimum="10" Grid.Column="1" SmallChange="1" MaxDecimalPlaces="0"/>
-                                <Slider Name="sdTemp" Maximum="105" Minimum="10" Grid.Column="2" Margin="12,0,0,0" TickFrequency="1" VerticalAlignment="Center" IsSnapToTickEnabled="True" TouchDown="SizeSlider_TouchDown" Value="{Binding ElementName=nudTemp, Path=Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-                            </Grid>
-                        </StackPanel>
-                        <StackPanel Margin="0,8,0,0">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock FontWeight="DemiBold" FontSize="13" Foreground="{DynamicResource TextFillColorPrimaryBrush}">Max Power Limit (W)</TextBlock>
-                                <ui:SymbolIcon Symbol="Info20" Margin="6,0,0,-2" Foreground="{DynamicResource TextFillColorPrimaryBrush}" ToolTip="Controls the max power limit adpative mode is allowed to set" VerticalAlignment="Bottom"/>
-                            </StackPanel>
-                            <Grid Margin="0,8,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="0" />
-                                    <ColumnDefinition Width="150" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-
-                                <ui:NumberBox Name="nudPowerLimit" Value="{Binding PowerLimit, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Maximum="300" Minimum="8" Grid.Column="1" SmallChange="1" MaxDecimalPlaces="0"/>
-                                <Slider Name="sdPowerLimit" Maximum="300" Minimum="8" Grid.Column="2" Margin="12,0,0,0" TickFrequency="1" VerticalAlignment="Center" IsSnapToTickEnabled="True" TouchDown="SizeSlider_TouchDown" Value="{Binding ElementName=nudPowerLimit, Path=Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                                <ui:NumberBox x:Name="nudMinPowerLimit" Minimum="5" Maximum="{Binding PowerLimit}" SmallChange="1" MaxDecimalPlaces="0"
+                                              AutomationProperties.LabeledBy="{Binding ElementName=MinPowerLimitLabel}"
+                                              Value="{Binding MinPowerLimit, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                <Slider x:Name="sdMinPowerLimit" Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center"
+                                        Minimum="5" Maximum="{Binding PowerLimit}" TickFrequency="1" IsSnapToTickEnabled="True"
+                                        TouchDown="SizeSlider_TouchDown" AutomationProperties.LabeledBy="{Binding ElementName=MinPowerLimitLabel}"
+                                        Value="{Binding MinPowerLimit, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                             </Grid>
                         </StackPanel>
                         <StackPanel Margin="0,8,0,0" Name="spCO" Visibility="{Binding COVisibility}">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock FontWeight="DemiBold" FontSize="13" Foreground="{DynamicResource TextFillColorPrimaryBrush}">Max Curve Optimiser Limit (-)</TextBlock>
-                                <ui:SymbolIcon Symbol="Info20" Margin="6,0,0,-2" Foreground="{DynamicResource TextFillColorPrimaryBrush}" ToolTip="Controls the max negative curve optimiser limit adpative mode is allowed to set" VerticalAlignment="Bottom"/>
-                            </StackPanel>
+                            <DockPanel HorizontalAlignment="Left">
+                                <ui:SymbolIcon DockPanel.Dock="Right" Symbol="Info20" Margin="6,0,0,0" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                               ToolTip="{loc:Localise Key='Set the largest negative Curve Optimiser offset that Adaptive Mode can apply.'}" />
+                                <TextBlock x:Name="CurveLabel" Style="{StaticResource SettingLabel}" Text="{loc:Localise Key='Max Curve Optimiser Limit (-)'}" />
+                            </DockPanel>
                             <Grid Margin="0,8,0,0">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="33" />
                                     <ColumnDefinition Width="150" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
-                                <CheckBox Name="cbCurve" IsChecked="{Binding IsCurveEnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-                                <ui:NumberBox Name="nudCurve" Value="{Binding Curve, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Maximum="50" Minimum="0" Grid.Column="1" SmallChange="1" MaxDecimalPlaces="0"/>
-                                <Slider Name="sdCurve" Maximum="50" Minimum="0" Grid.Column="2" Margin="12,0,0,0" TickFrequency="1" VerticalAlignment="Center" IsSnapToTickEnabled="True" TouchDown="SizeSlider_TouchDown" Value="{Binding ElementName=nudCurve, Path=Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                                <CheckBox x:Name="cbCurve" AutomationProperties.LabeledBy="{Binding ElementName=CurveLabel}"
+                                          IsChecked="{Binding IsCurveEnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                <ui:NumberBox x:Name="nudCurve" Grid.Column="1" Minimum="0" Maximum="50" SmallChange="1" MaxDecimalPlaces="0"
+                                              AutomationProperties.LabeledBy="{Binding ElementName=CurveLabel}"
+                                              Value="{Binding Curve, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                <Slider x:Name="sdCurve" Grid.Column="2" Margin="12,0,0,0" VerticalAlignment="Center"
+                                        Minimum="0" Maximum="50" TickFrequency="1" IsSnapToTickEnabled="True"
+                                        TouchDown="SizeSlider_TouchDown" AutomationProperties.LabeledBy="{Binding ElementName=CurveLabel}"
+                                        Value="{Binding ElementName=nudCurve, Path=Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                             </Grid>
                         </StackPanel>
                     </StackPanel>
@@ -214,7 +272,7 @@ BasedOn="{StaticResource {x:Type ScrollViewer}}">
                 <ui:CardExpander Name="sdTBOiGPU"
             IsEnabled="True"
             IsExpanded="False"
-            Icon="{ui:SymbolIcon Pulse20}" VerticalAlignment="Top" Margin="0,8,15,0" Visibility="{Binding TBOiGPUVisibility}">
+            Icon="{ui:SymbolIcon Pulse20}" VerticalAlignment="Top" Margin="0,8,0,0" Visibility="{Binding TBOiGPUVisibility}">
                     <ui:CardExpander.Header>
                         <Grid>
                             <Grid.ColumnDefinitions>
@@ -238,7 +296,26 @@ BasedOn="{StaticResource {x:Type ScrollViewer}}">
                     </ui:CardExpander.Header>
 
                     <StackPanel>
-                        <StackPanel Margin="0,-8,0,0">
+                        <StackPanel IsEnabled="{Binding IsTBOiGPUEnabled}" Margin="0,-8,0,0">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Margin="0,0,12,0" VerticalAlignment="Center">
+                                    <TextBlock x:Name="GpuFpsBasedLabel" Style="{StaticResource SettingLabel}"
+                                               Text="{loc:Localise Key='FPS-based iGPU clock'}" />
+                                    <TextBlock FontSize="12" Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextWrapping="Wrap"
+                                               Text="{loc:Localise Key='Adjusts the iGPU clock to maintain the target frame rate. Both FPS modes use the same target.'}" />
+                                </StackPanel>
+                                <ui:ToggleSwitch x:Name="tsGpuFpsBased" Grid.Column="1" VerticalAlignment="Center" Margin="0,0,9,0"
+                                                 AutomationProperties.LabeledBy="{Binding ElementName=GpuFpsBasedLabel}"
+                                                 IsChecked="{Binding IsGpuFpsBased, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            </Grid>
+                            <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource FrameRateTarget}"
+                                              Visibility="{Binding IsGpuFpsBased, Converter={StaticResource Visible}}" />
+                        </StackPanel>
+                        <StackPanel Margin="0,8,0,0">
                             <StackPanel Orientation="Horizontal">
                                     <TextBlock FontWeight="DemiBold" FontSize="13" Foreground="{DynamicResource TextFillColorPrimaryBrush}">Maximum iGPU Clock Limit (MHz)</TextBlock>
                                     <ui:SymbolIcon Symbol="Info20" Margin="6,0,0,-2" Foreground="{DynamicResource TextFillColorPrimaryBrush}" ToolTip="Controls the maximum iGPU clock speed adaptive mode is allowed to set" VerticalAlignment="Bottom" />
@@ -269,8 +346,11 @@ BasedOn="{StaticResource {x:Type ScrollViewer}}">
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
 
-                                    <ui:NumberBox Name="nudMinGfxClk" Value="{Binding MinGfxClk, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Maximum="3400" Minimum="200" Grid.Column="1" SmallChange="25" MaxDecimalPlaces="0"/>
-                                    <Slider Name="sdMinGfxClk" Maximum="3400" Minimum="200" Grid.Column="2" Margin="12,0,0,0" TickFrequency="25" VerticalAlignment="Center" IsSnapToTickEnabled="True" TouchDown="SizeSlider_TouchDown" Value="{Binding ElementName=nudMinGfxClk, Path=Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                                    <ui:NumberBox Name="nudMinGfxClk" Grid.Column="1" Minimum="200" Maximum="{Binding MaxGfxClk}" SmallChange="25" MaxDecimalPlaces="0"
+                                                  Value="{Binding MinGfxClk, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                    <Slider Name="sdMinGfxClk" Grid.Column="2" Margin="12,0,0,0" VerticalAlignment="Center"
+                                            Minimum="200" Maximum="{Binding MaxGfxClk}" TickFrequency="25" IsSnapToTickEnabled="True"
+                                            TouchDown="SizeSlider_TouchDown" Value="{Binding MinGfxClk, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                                 </Grid>
                             </StackPanel>
                             <StackPanel Margin="0,8,0,0">
@@ -293,102 +373,11 @@ BasedOn="{StaticResource {x:Type ScrollViewer}}">
                             <TextBlock Margin="0,8,0,0" Foreground="{DynamicResource TextFillColorSecondaryBrush}">Notes: Ensure you balance CPU and iGPU clocks out for the best performance!</TextBlock>
                         </StackPanel>
                 </ui:CardExpander>
-                    <ui:CardExpander Name="sdUXTUSR"
-IsEnabled="True"
-IsExpanded="False"
-Icon="{ui:SymbolIcon Image24}" Margin="0,8,15,0">
-                        <ui:CardExpander.Header>
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                    <TextBlock
-                FontSize="14"
-                FontWeight="Medium"
-                Text="UXTU Super Resolution" />
-                                    <TextBlock
-                FontSize="12"
-                Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                Text="Powered by a customised version of Magpie. Use Alt+F to toggle."/>
-                                </StackPanel>
-                                <StackPanel Orientation="Horizontal" Grid.Column="1">
-                                    <ui:ToggleSwitch Name="tsUXTUSR" Margin="0,0,9,0" IsChecked="{Binding IsUXTUSREnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-                                </StackPanel>
-                            </Grid>
-                        </ui:CardExpander.Header>
-
-                        <StackPanel>
-                            <StackPanel Margin="0,-8,0,0">
-                                <Grid Margin="0,8,0,0">
-                                    <Grid.ColumnDefinitions>
-
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Orientation="Horizontal">
-                                        <CheckBox Name="cbVSync" FontSize="13" FontWeight="DemiBold" Content="Enable VSync" Foreground="{DynamicResource TextFillColorPrimaryBrush}" IsChecked="{Binding IsVSyncEnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-                                        <ui:SymbolIcon Symbol="Info20" Foreground="{DynamicResource TextFillColorPrimaryBrush}" Margin="6,0,0,-4" ToolTip="Synchronises capture frame rate to display refresh rate." VerticalAlignment="Center" />
-                                    </StackPanel>
-                                </Grid>
-                            </StackPanel>
-                            <StackPanel Margin="0,-8,0,0">
-                                <Grid Margin="0,8,0,0">
-                                    <Grid.ColumnDefinitions>
-
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Orientation="Horizontal">
-                                        <CheckBox Width="130" Name="cbAutoCap" FontSize="13" FontWeight="DemiBold" Content="Auto Recapture" Foreground="{DynamicResource TextFillColorPrimaryBrush}" IsChecked="{Binding IsAutoCapEnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-                                        <ui:SymbolIcon Symbol="Info20" Foreground="{DynamicResource TextFillColorPrimaryBrush}" Margin="6,0,0,-4" ToolTip="Auto recaptures the previous capture window after focus was lost and restored." VerticalAlignment="Center" />
-                                    </StackPanel>
-                                </Grid>
-                            </StackPanel>
-
-                            <StackPanel Margin="0,8,0,0">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock FontWeight="DemiBold" FontSize="13" Foreground="{DynamicResource TextFillColorPrimaryBrush}">Capture Sharpness (%)</TextBlock>
-                                    <ui:SymbolIcon Symbol="Info20" Margin="6,0,0,-2" Foreground="{DynamicResource TextFillColorPrimaryBrush}" ToolTip="Controls UXTU Super Resolution capture image sharpness." VerticalAlignment="Bottom" />
-                                </StackPanel>
-
-                                <Grid Margin="0,8,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="150" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <ui:NumberBox Name="nudSharp" Value="{Binding Sharp, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Maximum="100" Minimum="5" Grid.Column="0" SmallChange="1" MaxDecimalPlaces="0"/>
-                                    <Slider Name="sdSharp" Maximum="100" Minimum="5" Grid.Column="1" Margin="12,0,0,0" TickFrequency="1" VerticalAlignment="Center" IsSnapToTickEnabled="True" TouchDown="SizeSlider_TouchDown" Value="{Binding ElementName=nudSharp, Path=Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-                                </Grid>
-                            </StackPanel>
-
-                            <StackPanel Margin="0,8,0,0">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock FontWeight="DemiBold" FontSize="13" Foreground="{DynamicResource TextFillColorPrimaryBrush}">Resolution Scale</TextBlock>
-                                    <ui:SymbolIcon Symbol="Info20" Margin="6,0,0,-2" Foreground="{DynamicResource TextFillColorPrimaryBrush}" ToolTip="Controls the resolution of the window being captured. Use application controlled if you do not want UXTU to override the window resolution. Not all applications will be compatible with this mode!" VerticalAlignment="Bottom" />
-                                </StackPanel>
-
-                                <Grid Margin="0,8,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="208" />
-                                    </Grid.ColumnDefinitions>
-                                    <ComboBox
-Grid.Column="1"
-VerticalAlignment="Center" SelectedIndex="{Binding ResScaleIndex, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" MinWidth="138" Name="cbxResScale" Height="37">
-                                        <ComboBoxItem>Application Controlled</ComboBoxItem>
-                                        <ComboBoxItem>Ultra Quality (77%)</ComboBoxItem>
-                                        <ComboBoxItem>Quality (67%)</ComboBoxItem>
-                                        <ComboBoxItem>Balanced (59%)</ComboBoxItem>
-                                        <ComboBoxItem>Performance (50%)</ComboBoxItem>
-                                        <ComboBoxItem>Ultra Performance (33%)</ComboBoxItem>
-                                    </ComboBox>
-                                </Grid>
-                            </StackPanel>
-                        </StackPanel>
-                    </ui:CardExpander>
+                    <pages:SuperResolutionCard />
                     <ui:CardExpander Name="sdADLX"
             IsEnabled="True"
             IsExpanded="False"
-            Icon="{ui:SymbolIcon Image24}" Margin="0,8,15,0" Visibility="{Binding ADLXVisibility}">
+            Icon="{ui:SymbolIcon Image24}" Margin="0,8,0,0" Visibility="{Binding ADLXVisibility}">
                         <ui:CardExpander.Header>
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -495,7 +484,7 @@ VerticalAlignment="Center" SelectedIndex="{Binding ResScaleIndex, Mode=TwoWay, U
                     <ui:CardExpander Name="sdNVIDIA"
 IsEnabled="True"
 IsExpanded="False"
-Icon="{ui:SymbolIcon Pulse20}" Margin="0,8,15,0" Visibility="{Binding NVIDIAVisibility}">
+Icon="{ui:SymbolIcon Pulse20}" Margin="0,8,0,0" Visibility="{Binding NVIDIAVisibility}">
                         <ui:CardExpander.Header>
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -573,7 +562,7 @@ Icon="{ui:SymbolIcon Pulse20}" Margin="0,8,15,0" Visibility="{Binding NVIDIAVisi
                         </StackPanel>
                     </ui:CardExpander>
                     <ui:CardExpander Name="sdWindowsProcessorPower"
-                                     Margin="0,8,15,0"
+                                     Margin="0,8,0,0"
                                      IsEnabled="True"
                                      IsExpanded="False"
                                      Icon="{ui:SymbolIcon Power20}">
@@ -704,20 +693,20 @@ Icon="{ui:SymbolIcon Pulse20}" Margin="0,8,15,0" Visibility="{Binding NVIDIAVisi
                     </ui:CardExpander>
                     <ui:CardControl Name="sdAsusPower"
 IsEnabled="True"
-Icon="{ui:SymbolIcon Power20}" Margin="0,8,15,0" Visibility="{Binding AsusPowerVisibility}">
+Icon="{ui:SymbolIcon Power20}" Margin="0,8,0,0" Visibility="{Binding AsusPowerVisibility}">
                         <ui:CardControl.Header>
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
                                     <TextBlock
                 FontSize="14"
                 FontWeight="Medium"
                 Text="ASUS Power Profile" />
                                     <TextBlock
-                FontSize="12"
+                FontSize="12" TextWrapping="Wrap"
                 Foreground="{DynamicResource TextFillColorTertiaryBrush}"
                 Text="Provides the ability to set an ASUS power profile. This will override Armoury Crate!"/>
                                 </StackPanel>

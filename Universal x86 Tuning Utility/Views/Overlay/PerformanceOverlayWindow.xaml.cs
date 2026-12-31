@@ -134,9 +134,9 @@ namespace Universal_x86_Tuning_Utility.Views.Overlay
                 SetWindowPos(handle, IntPtr.Zero, left, top, 0, 0, NoSize | NoZOrder | NoActivate | NoOwnerZOrder);
         }
 
-        private void MoveToTargetDisplay(int processId)
+        internal void MoveToTargetDisplay(int processId)
         {
-            if (!IsLoaded || processId <= 0)
+            if (!IsLoaded || processId <= 0 || System.Windows.Forms.SystemInformation.MonitorCount < 2)
                 return;
 
             IntPtr targetWindow = FindProcessWindow(processId);

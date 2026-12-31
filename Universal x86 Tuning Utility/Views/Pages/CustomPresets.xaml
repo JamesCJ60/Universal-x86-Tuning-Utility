@@ -3,6 +3,7 @@
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
       xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+      xmlns:pages="clr-namespace:Universal_x86_Tuning_Utility.Views.Pages"
       xmlns:vm="clr-namespace:Universal_x86_Tuning_Utility.ViewModels"
       xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
       mc:Ignorable="d"
@@ -101,15 +102,15 @@
             <DockPanel Grid.Row="1" Margin="18,9,18,0">
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" HorizontalAlignment="Left">
                     <TextBlock FontSize="17" FontWeight="Medium" Margin="0,0,12,0" VerticalAlignment="Center">Saved Presets:</TextBlock>
-                    <ComboBox Width="225" Name="cbxPowerPreset" Height="37" ItemsSource="{Binding PowerPresetOptions}" SelectedItem="{Binding SelectedPresetName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"></ComboBox>
+                    <ComboBox Width="225" Name="cbxPowerPreset" Height="37" VerticalAlignment="Center" ItemsSource="{Binding PowerPresetOptions}" SelectedItem="{Binding SelectedPresetName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"></ComboBox>
                 </StackPanel>
-                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" HorizontalAlignment="Right">
-                    <TextBlock FontSize="17" FontWeight="Medium" Margin="0,0,12,0" VerticalAlignment="Center">New Preset Name:</TextBlock>
-                    <ui:TextBox Width="225" Name="tbxPresetName" Margin="0,0,-2,0" Height="35" Text="{Binding PresetNameText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"></ui:TextBox>
-                </StackPanel>
+                <DockPanel HorizontalAlignment="Right" Margin="18,0,0,0">
+                    <ui:TextBox DockPanel.Dock="Right" VerticalAlignment="Center" Width="225" Name="tbxPresetName" Height="37" Text="{Binding PresetNameText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"></ui:TextBox>
+                    <TextBlock TextWrapping="Wrap" FontSize="17" FontWeight="Medium" Margin="0,0,12,0" VerticalAlignment="Center">New Preset Name:</TextBlock>
+                </DockPanel>
             </DockPanel>
 
-            <StackPanel Grid.Row="3" Panel.ZIndex="10" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,9,9,6">
+            <StackPanel Grid.Row="3" Panel.ZIndex="10" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,9,9,9">
                 <ui:Button HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,9,9" Height="40" DockPanel.Dock="Bottom" Width="50" Name="btnUndo" Visibility="{Binding UndoVisibility}" ToolTip="Undo overclock settings" Command="{Binding UndoOverclockCommand}">
                     <ui:SymbolIcon Symbol="ArrowUndo24" FontSize="24"/>
                 </ui:Button>
@@ -134,32 +135,13 @@
                           VerticalScrollBarVisibility="Auto"
                           CanContentScroll="False"
                           PanningMode="VerticalOnly"
-                          IsDeferredScrollingEnabled="False"
-                          ScrollChanged="mainScroll_ScrollChanged">
-                <ScrollViewer.Style>
-                    <Style TargetType="{x:Type ScrollViewer}"
-               BasedOn="{StaticResource {x:Type ScrollViewer}}">
+                          IsDeferredScrollingEnabled="False">
 
-                        <Setter Property="Padding"
-                    Value="0" />
-
-                        <Style.Triggers>
-                            <DataTrigger
-                    Binding="{Binding ComputedVerticalScrollBarVisibility,
-                                      RelativeSource={RelativeSource Self}}"
-                    Value="Visible">
-
-                                <Setter Property="Padding"
-                            Value="0,0,12,0" />
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </ScrollViewer.Style>
-                <StackPanel Name="mainCon" Margin="15,0,0,0">
+                <StackPanel Name="mainCon" Margin="18,0,18,0">
                     <ui:CardExpander Name="sdAmdApuThermal"
             IsEnabled="True"
             IsExpanded="False"
-            Icon="{ui:SymbolIcon Temperature20}" Margin="0,0,15,0" Visibility="{Binding AmdApuThermalVisibility}">
+            Icon="{ui:SymbolIcon Temperature20}" Visibility="{Binding AmdApuThermalVisibility}">
                         <ui:CardExpander.Header>
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -193,11 +175,11 @@
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
                                     <CheckBox Name="cbAPUTemp" IsChecked="{Binding IsAPUTempEnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-                                    <ui:NumberBox Name="nudAPUTemp" Value="{Binding APUTemp, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Maximum="105" Minimum="10" Grid.Column="1" SmallChange="1" MaxDecimalPlaces="0"/>
-                                    <Slider Name="sdAPUTemp" Maximum="105" Minimum="10" Grid.Column="2" Margin="12,0,0,0" TickFrequency="1" VerticalAlignment="Center" IsSnapToTickEnabled="True" TouchDown="SizeSlider_TouchDown" Value="{Binding ElementName=nudAPUTemp, Path=Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                                    <ui:NumberBox Name="nudAPUTemp" Value="{Binding APUTemp, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Maximum="{Binding ApuTemperatureMaximum}" Minimum="10" Grid.Column="1" SmallChange="1" MaxDecimalPlaces="0"/>
+                                    <Slider Name="sdAPUTemp" Maximum="{Binding ApuTemperatureMaximum}" Minimum="10" Grid.Column="2" Margin="12,0,0,0" TickFrequency="1" VerticalAlignment="Center" IsSnapToTickEnabled="True" TouchDown="SizeSlider_TouchDown" Value="{Binding ElementName=nudAPUTemp, Path=Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                                 </Grid>
                             </StackPanel>
-                            <StackPanel Margin="0,8,0,0">
+                            <StackPanel Visibility="{Binding NonSmu8Visibility}" Margin="0,8,0,0">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock FontWeight="DemiBold" FontSize="13" Foreground="{DynamicResource TextFillColorPrimaryBrush}">Skin Temperature Limit (°C)</TextBlock>
                                     <ui:SymbolIcon Symbol="Info20" Margin="6,0,0,-2" Foreground="{DynamicResource TextFillColorPrimaryBrush}" ToolTip="Controls the laptop chassis temperature limit at which the APU starts throttling" VerticalAlignment="Bottom"/>
@@ -217,7 +199,7 @@
                         </StackPanel>
                     </ui:CardExpander>
                     <ui:CardExpander Name="sdAmdCpuThermal"
-            Margin="0,8,15,0"
+            Margin="0,8,0,0"
             IsEnabled="True"
             IsExpanded="False"
             Icon="{ui:SymbolIcon Temperature20}" Visibility="{Binding AmdCpuThermalVisibility}">
@@ -262,7 +244,7 @@
                         </StackPanel>
                     </ui:CardExpander>
                     <ui:CardExpander
-            Margin="0,8,15,0"
+            Margin="0,8,0,0"
             IsEnabled="True"
             IsExpanded="False"
             Icon="{ui:SymbolIcon Power20}"
@@ -299,8 +281,8 @@
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
                                     <CheckBox Name="cbSTAPMPow" IsChecked="{Binding IsSTAPMPowEnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-                                    <ui:NumberBox Name="nudSTAPMPow" Value="{Binding STAPMPow, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Maximum="300" Minimum="5" Grid.Column="1" SmallChange="1" MaxDecimalPlaces="0"/>
-                                    <Slider Name="sdSTAPMPow" Maximum="300" Minimum="5" Grid.Column="2" Margin="12,0,0,0" TickFrequency="1" VerticalAlignment="Center" IsSnapToTickEnabled="True" TouchDown="SizeSlider_TouchDown" Value="{Binding ElementName=nudSTAPMPow, Path=Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                                    <ui:NumberBox Name="nudSTAPMPow" Value="{Binding STAPMPow, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Maximum="{Binding ApuPowerMaximum}" Minimum="5" Grid.Column="1" SmallChange="1" MaxDecimalPlaces="0"/>
+                                    <Slider Name="sdSTAPMPow" Maximum="{Binding ApuPowerMaximum}" Minimum="5" Grid.Column="2" Margin="12,0,0,0" TickFrequency="1" VerticalAlignment="Center" IsSnapToTickEnabled="True" TouchDown="SizeSlider_TouchDown" Value="{Binding ElementName=nudSTAPMPow, Path=Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                                 </Grid>
                             </StackPanel>
                             <StackPanel Margin="0,8,0,0">
@@ -315,11 +297,11 @@
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
                                     <CheckBox Name="cbSlowPow" IsChecked="{Binding IsSlowPowEnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-                                    <ui:NumberBox Name="nudSlowPow" Value="{Binding SlowPow, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Maximum="300" Minimum="5" Grid.Column="1" SmallChange="1" MaxDecimalPlaces="0"/>
-                                    <Slider Name="sdSlowPow" Maximum="300" Minimum="5" Grid.Column="2" Margin="12,0,0,0" TickFrequency="1" VerticalAlignment="Center" IsSnapToTickEnabled="True" TouchDown="SizeSlider_TouchDown" Value="{Binding ElementName=nudSlowPow, Path=Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                                    <ui:NumberBox Name="nudSlowPow" Value="{Binding SlowPow, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Maximum="{Binding ApuPowerMaximum}" Minimum="5" Grid.Column="1" SmallChange="1" MaxDecimalPlaces="0"/>
+                                    <Slider Name="sdSlowPow" Maximum="{Binding ApuPowerMaximum}" Minimum="5" Grid.Column="2" Margin="12,0,0,0" TickFrequency="1" VerticalAlignment="Center" IsSnapToTickEnabled="True" TouchDown="SizeSlider_TouchDown" Value="{Binding ElementName=nudSlowPow, Path=Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                                 </Grid>
                             </StackPanel>
-                            <StackPanel Margin="0,8,0,0">
+                            <StackPanel Visibility="{Binding NonSmu8Visibility}" Margin="0,8,0,0">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock FontWeight="DemiBold" FontSize="13" Foreground="{DynamicResource TextFillColorPrimaryBrush}">Slow Boost Duration (s)</TextBlock>
                                     <ui:SymbolIcon Symbol="Info20" Margin="6,0,0,-2" Foreground="{DynamicResource TextFillColorPrimaryBrush}" ToolTip="Controls how long the APU stays within the slow boost power limit" VerticalAlignment="Bottom"/>
@@ -348,30 +330,30 @@
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
                                     <CheckBox Name="cbFastPow" IsChecked="{Binding IsFastPowEnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-                                    <ui:NumberBox Name="nudFastPow" Value="{Binding FastPow, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Maximum="300" Minimum="5" Grid.Column="1" SmallChange="1" MaxDecimalPlaces="0"/>
-                                    <Slider Name="sdFastPow" Maximum="300" Minimum="5" Grid.Column="2" Margin="12,0,0,0" TickFrequency="1" VerticalAlignment="Center" IsSnapToTickEnabled="True" TouchDown="SizeSlider_TouchDown" Value="{Binding ElementName=nudFastPow, Path=Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                                    <ui:NumberBox Name="nudFastPow" Value="{Binding FastPow, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Maximum="{Binding ApuPowerMaximum}" Minimum="5" Grid.Column="1" SmallChange="1" MaxDecimalPlaces="0"/>
+                                    <Slider Name="sdFastPow" Maximum="{Binding ApuPowerMaximum}" Minimum="5" Grid.Column="2" Margin="12,0,0,0" TickFrequency="1" VerticalAlignment="Center" IsSnapToTickEnabled="True" TouchDown="SizeSlider_TouchDown" Value="{Binding ElementName=nudFastPow, Path=Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                                 </Grid>
                             </StackPanel>
                             <StackPanel Margin="0,8,0,0">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock FontWeight="DemiBold" FontSize="13" Foreground="{DynamicResource TextFillColorPrimaryBrush}">Fast Boost Duration (s)</TextBlock>
-                                    <ui:SymbolIcon Symbol="Info20" Margin="6,0,0,-2" Foreground="{DynamicResource TextFillColorPrimaryBrush}" ToolTip="Controls how long the APU stays within the fast boost power limit" VerticalAlignment="Bottom"/>
+                                    <ui:SymbolIcon Symbol="Info20" Margin="6,0,0,-2" Foreground="{DynamicResource TextFillColorPrimaryBrush}" ToolTip="{Binding BoostDurationDescription}" VerticalAlignment="Bottom"/>
                                 </StackPanel>
-                                <Grid Margin="0,8,0,0">
+                                <Grid IsEnabled="{Binding CanSetBoostDuration}" Margin="0,8,0,0">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="33" />
                                         <ColumnDefinition Width="150" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
                                     <CheckBox Name="cbFastTime" IsChecked="{Binding IsFastTimeEnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-                                    <ui:NumberBox Name="nudFastTime" Value="{Binding FastTime, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Maximum="1024" Minimum="2" Grid.Column="1" SmallChange="1" MaxDecimalPlaces="0"/>
-                                    <Slider Name="sdFastTime" Maximum="1024" Minimum="2" Grid.Column="2" Margin="12,0,0,0" TickFrequency="1" VerticalAlignment="Center" IsSnapToTickEnabled="True" TouchDown="SizeSlider_TouchDown" Value="{Binding ElementName=nudFastTime, Path=Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                                    <ui:NumberBox Name="nudFastTime" Value="{Binding FastTime, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Maximum="{Binding BoostDurationMaximum}" Minimum="{Binding BoostDurationMinimum}" Grid.Column="1" SmallChange="1" MaxDecimalPlaces="0"/>
+                                    <Slider Name="sdFastTime" Maximum="{Binding BoostDurationMaximum}" Minimum="{Binding BoostDurationMinimum}" Grid.Column="2" Margin="12,0,0,0" TickFrequency="1" VerticalAlignment="Center" IsSnapToTickEnabled="True" TouchDown="SizeSlider_TouchDown" Value="{Binding ElementName=nudFastTime, Path=Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                                 </Grid>
                             </StackPanel>
                         </StackPanel>
                     </ui:CardExpander>
                     <ui:CardExpander
-            Margin="0,8,15,0"
+            Margin="0,8,0,0"
             IsEnabled="True"
             IsExpanded="False"
             Icon="{ui:SymbolIcon Power20}"
@@ -447,7 +429,7 @@
                         </StackPanel>
                     </ui:CardExpander>
                     <ui:CardExpander
-            Margin="0,8,15,0"
+            Margin="0,8,0,0"
             IsEnabled="True"
             IsExpanded="False"
             Icon="{ui:SymbolIcon Power20}"
@@ -507,7 +489,7 @@
                         </StackPanel>
                     </ui:CardExpander>
                     <ui:CardExpander
-            Margin="0,8,15,0"
+            Margin="0,8,0,0"
             IsEnabled="True"
             IsExpanded="False"
             Icon="{ui:SymbolIcon Flash20}"
@@ -634,7 +616,7 @@
                     <ui:CardExpander Name="sdAmdApuiGPUClk"
             IsEnabled="True"
             IsExpanded="False"
-            Icon="{ui:SymbolIcon Pulse20}" Margin="0,8,15,0" Visibility="{Binding AmdApuiGPUClkVisibility}">
+            Icon="{ui:SymbolIcon Pulse20}" Margin="0,8,0,0" Visibility="{Binding AmdApuiGPUClkVisibility}">
                         <ui:CardExpander.Header>
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -677,7 +659,7 @@
                     <ui:CardExpander Name="sdAmdSoftClk" Visibility="{Binding AmdSoftClkVisibility}"
             IsEnabled="True"
             IsExpanded="False"
-            Icon="{ui:SymbolIcon Pulse20}" Margin="0,8,15,0">
+            Icon="{ui:SymbolIcon Pulse20}" Margin="0,8,0,0">
                         <ui:CardExpander.Header>
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -905,103 +887,12 @@
                         </StackPanel>
                     </ui:CardExpander>
 
-                    <ui:CardExpander Name="sdUXTUSR"
-IsEnabled="True"
-IsExpanded="False"
-Icon="{ui:SymbolIcon Image24}" Margin="0,8,15,0">
-                        <ui:CardExpander.Header>
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                    <TextBlock
-                FontSize="14"
-                FontWeight="Medium"
-                Text="UXTU Super Resolution" />
-                                    <TextBlock
-                FontSize="12"
-                Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                Text="Powered by a customised version of Magpie. Use Alt+F to toggle."/>
-                                </StackPanel>
-                                <StackPanel Orientation="Horizontal" Grid.Column="1">
-                                    <ui:ToggleSwitch Name="tsUXTUSR" Margin="0,0,9,0" IsChecked="{Binding IsUXTUSREnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-                                </StackPanel>
-                            </Grid>
-                        </ui:CardExpander.Header>
-
-                        <StackPanel>
-                            <StackPanel Margin="0,-8,0,0">
-                                <Grid Margin="0,8,0,0">
-                                    <Grid.ColumnDefinitions>
-
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Orientation="Horizontal">
-                                        <CheckBox Name="cbVSync" FontSize="13" FontWeight="DemiBold" Content="Enable VSync" Foreground="{DynamicResource TextFillColorPrimaryBrush}" IsChecked="{Binding IsVSyncEnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-                                        <ui:SymbolIcon Symbol="Info20" Foreground="{DynamicResource TextFillColorPrimaryBrush}" Margin="6,0,0,-4" ToolTip="Synchronises capture frame rate to display refresh rate." VerticalAlignment="Center" />
-                                    </StackPanel>
-                                </Grid>
-                            </StackPanel>
-                            <StackPanel Margin="0,-8,0,0">
-                                <Grid Margin="0,8,0,0">
-                                    <Grid.ColumnDefinitions>
-
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Orientation="Horizontal">
-                                        <CheckBox Width="130" Name="cbAutoCap" FontSize="13" FontWeight="DemiBold" Content="Auto Recapture" Foreground="{DynamicResource TextFillColorPrimaryBrush}" IsChecked="{Binding IsAutoCapEnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-                                        <ui:SymbolIcon Symbol="Info20" Foreground="{DynamicResource TextFillColorPrimaryBrush}" Margin="6,0,0,-4" ToolTip="Auto recaptures the previous capture window after focus was lost and restored." VerticalAlignment="Center" />
-                                    </StackPanel>
-                                </Grid>
-                            </StackPanel>
-
-                            <StackPanel Margin="0,8,0,0">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock FontWeight="DemiBold" FontSize="13" Foreground="{DynamicResource TextFillColorPrimaryBrush}">Capture Sharpness (%)</TextBlock>
-                                    <ui:SymbolIcon Symbol="Info20" Margin="6,0,0,-2" Foreground="{DynamicResource TextFillColorPrimaryBrush}" ToolTip="Controls UXTU Super Resolution capture image sharpness." VerticalAlignment="Bottom" />
-                                </StackPanel>
-
-                                <Grid Margin="0,8,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="150" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <ui:NumberBox Name="nudSharp" Value="{Binding Sharp, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Maximum="100" Minimum="5" Grid.Column="0" SmallChange="1" MaxDecimalPlaces="0"/>
-                                    <Slider Name="sdSharp" Maximum="100" Minimum="5" Grid.Column="1" Margin="12,0,0,0" TickFrequency="1" VerticalAlignment="Center" IsSnapToTickEnabled="True" TouchDown="SizeSlider_TouchDown" Value="{Binding ElementName=nudSharp, Path=Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-                                </Grid>
-                            </StackPanel>
-
-                            <StackPanel Margin="0,8,0,0">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock FontWeight="DemiBold" FontSize="13" Foreground="{DynamicResource TextFillColorPrimaryBrush}">Resolution Scale</TextBlock>
-                                    <ui:SymbolIcon Symbol="Info20" Margin="6,0,0,-2" Foreground="{DynamicResource TextFillColorPrimaryBrush}" ToolTip="Controls the resolution of the window being captured. Use application controlled if you do not want UXTU to override the window resolution. Not all applications will be compatible with this mode!" VerticalAlignment="Bottom" />
-                                </StackPanel>
-
-                                <Grid Margin="0,8,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="208" />
-                                    </Grid.ColumnDefinitions>
-                                    <ComboBox
-Grid.Column="1"
-VerticalAlignment="Center" SelectedIndex="{Binding ResScaleIndex, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" MinWidth="138" Name="cbxResScale" Height="37">
-                                        <ComboBoxItem>Application Controlled</ComboBoxItem>
-                                        <ComboBoxItem>Ultra Quality (77%)</ComboBoxItem>
-                                        <ComboBoxItem>Quality (67%)</ComboBoxItem>
-                                        <ComboBoxItem>Balanced (59%)</ComboBoxItem>
-                                        <ComboBoxItem>Performance (50%)</ComboBoxItem>
-                                        <ComboBoxItem>Ultra Performance (33%)</ComboBoxItem>
-                                    </ComboBox>
-                                </Grid>
-                            </StackPanel>
-                        </StackPanel>
-                    </ui:CardExpander>
+                    <pages:SuperResolutionCard />
 
                     <ui:CardExpander Name="sdADLX"
             IsEnabled="True"
             IsExpanded="False"
-            Icon="{ui:SymbolIcon Image24}" Margin="0,8,15,0" Visibility="{Binding ADLXVisibility}">
+            Icon="{ui:SymbolIcon Image24}" Margin="0,8,0,0" Visibility="{Binding ADLXVisibility}">
                         <ui:CardExpander.Header>
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -1109,7 +1000,7 @@ VerticalAlignment="Center" SelectedIndex="{Binding ResScaleIndex, Mode=TwoWay, U
                     <ui:CardExpander Name="sdNVIDIA"
             IsEnabled="True"
             IsExpanded="False"
-            Icon="{ui:SymbolIcon Pulse20}" Margin="0,8,15,0" Visibility="{Binding NVIDIAVisibility}">
+            Icon="{ui:SymbolIcon Pulse20}" Margin="0,8,0,0" Visibility="{Binding NVIDIAVisibility}">
                         <ui:CardExpander.Header>
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -1160,8 +1051,8 @@ VerticalAlignment="Center" SelectedIndex="{Binding ResScaleIndex, Mode=TwoWay, U
                                         <ColumnDefinition Width="150" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
-                                    <ui:NumberBox Name="nudNVCore" Value="{Binding NVCore, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Maximum="4000" Minimum="-1000" Grid.Column="0" SmallChange="5" MaxDecimalPlaces="0"/>
-                                    <Slider Name="sdNVCore" Maximum="4000" Minimum="-1000" Grid.Column="1" Margin="12,0,0,0" TickFrequency="5" VerticalAlignment="Center" IsSnapToTickEnabled="True" TouchDown="SizeSlider_TouchDown" Value="{Binding ElementName=nudNVCore, Path=Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                                    <ui:NumberBox Name="nudNVCore" Value="{Binding NVCore, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Maximum="4000" Minimum="-900" Grid.Column="0" SmallChange="5" MaxDecimalPlaces="0"/>
+                                    <Slider Name="sdNVCore" Maximum="4000" Minimum="-900" Grid.Column="1" Margin="12,0,0,0" TickFrequency="5" VerticalAlignment="Center" IsSnapToTickEnabled="True" TouchDown="SizeSlider_TouchDown" Value="{Binding ElementName=nudNVCore, Path=Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                                 </Grid>
                             </StackPanel>
                             <StackPanel Margin="0,8,0,0">
@@ -1175,8 +1066,8 @@ VerticalAlignment="Center" SelectedIndex="{Binding ResScaleIndex, Mode=TwoWay, U
                                         <ColumnDefinition Width="150" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
-                                    <ui:NumberBox Name="nudNVMem" Value="{Binding NVMem, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Maximum="4000" Minimum="-1000" Grid.Column="0" SmallChange="5" MaxDecimalPlaces="0"/>
-                                    <Slider Name="sdNVMem" Maximum="4000" Minimum="-1000" Grid.Column="1" Margin="12,0,0,0" TickFrequency="5" VerticalAlignment="Center" IsSnapToTickEnabled="True" TouchDown="SizeSlider_TouchDown" Value="{Binding ElementName=nudNVMem, Path=Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                                    <ui:NumberBox Name="nudNVMem" Value="{Binding NVMem, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Maximum="4000" Minimum="-900" Grid.Column="0" SmallChange="5" MaxDecimalPlaces="0"/>
+                                    <Slider Name="sdNVMem" Maximum="4000" Minimum="-900" Grid.Column="1" Margin="12,0,0,0" TickFrequency="5" VerticalAlignment="Center" IsSnapToTickEnabled="True" TouchDown="SizeSlider_TouchDown" Value="{Binding ElementName=nudNVMem, Path=Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                                 </Grid>
                             </StackPanel>
                             <StackPanel Margin="0,8,0,0">
@@ -1204,7 +1095,7 @@ VerticalAlignment="Center" SelectedIndex="{Binding ResScaleIndex, Mode=TwoWay, U
                     <ui:CardExpander Name="sdIntelBal"
 IsEnabled="True"
 IsExpanded="False"
-Icon="{ui:SymbolIcon Scales20}" Margin="0,8,15,0" Visibility="{Binding IntelBalVisibility}">
+Icon="{ui:SymbolIcon Scales20}" Margin="0,8,0,0" Visibility="{Binding IntelBalVisibility}">
                         <ui:CardExpander.Header>
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -1264,7 +1155,7 @@ Icon="{ui:SymbolIcon Scales20}" Margin="0,8,15,0" Visibility="{Binding IntelBalV
                     <ui:CardExpander Name="sdIntelCoreRatio"
 IsEnabled="True"
 IsExpanded="False"
-Icon="{ui:SymbolIcon Pulse20}" Margin="0,8,15,0" Visibility="{Binding IntelCoreRatioVisibility}">
+Icon="{ui:SymbolIcon Pulse20}" Margin="0,8,0,0" Visibility="{Binding IntelCoreRatioVisibility}">
                         <ui:CardExpander.Header>
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -1416,7 +1307,7 @@ Icon="{ui:SymbolIcon Pulse20}" Margin="0,8,15,0" Visibility="{Binding IntelCoreR
                         </StackPanel>
                     </ui:CardExpander>
                     <ui:CardExpander Name="sdIntelCurve" IsExpanded="False" Icon="{ui:SymbolIcon TopSpeed20}"
-                                     Margin="0,8,15,0" Visibility="{Binding IntelCurveVisibility}">
+                                     Margin="0,8,0,0" Visibility="{Binding IntelCurveVisibility}">
                         <ui:CardExpander.Header>
                             <StackPanel>
                                 <StackPanel Orientation="Horizontal">
@@ -1477,7 +1368,7 @@ Icon="{ui:SymbolIcon Pulse20}" Margin="0,8,15,0" Visibility="{Binding IntelCoreR
                     </ui:CardExpander>
 
                     <ui:CardExpander Name="sdIntelClocks" IsExpanded="False" Icon="{ui:SymbolIcon Pulse20}"
-                                     Margin="0,8,15,0" Visibility="{Binding IntelClockVisibility}">
+                                     Margin="0,8,0,0" Visibility="{Binding IntelClockVisibility}">
                         <ui:CardExpander.Header>
                             <StackPanel>
                                 <TextBlock FontSize="14" FontWeight="Medium" Text="Intel Clock Controls" />
@@ -1530,7 +1421,7 @@ Icon="{ui:SymbolIcon Pulse20}" Margin="0,8,15,0" Visibility="{Binding IntelCoreR
                     </ui:CardExpander>
 
                     <ui:CardExpander Name="sdIntelPlatform" IsExpanded="False" Icon="{ui:SymbolIcon TopSpeed20}"
-                                     Margin="0,8,15,0" Visibility="{Binding IntelPlatformVisibility}">
+                                     Margin="0,8,0,0" Visibility="{Binding IntelPlatformVisibility}">
                         <ui:CardExpander.Header>
                             <StackPanel>
                                 <TextBlock FontSize="14" FontWeight="Medium" Text="Intel Platform Controls" />
@@ -1545,7 +1436,7 @@ Icon="{ui:SymbolIcon Pulse20}" Margin="0,8,15,0" Visibility="{Binding IntelCoreR
                     <ui:CardExpander Name="sdIntelUV"
 IsEnabled="True"
 IsExpanded="False"
-Icon="{ui:SymbolIcon Pulse20}" Margin="0,8,15,0" Visibility="{Binding IntelUVVisibility}">
+Icon="{ui:SymbolIcon Pulse20}" Margin="0,8,0,0" Visibility="{Binding IntelUVVisibility}">
                         <ui:CardExpander.Header>
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -1639,7 +1530,7 @@ Icon="{ui:SymbolIcon Pulse20}" Margin="0,8,15,0" Visibility="{Binding IntelUVVis
                     <ui:CardExpander Name="sdAmdCpuTune" Visibility="{Binding AmdCpuTuneVisibility}"
             IsEnabled="True"
             IsExpanded="False"
-            Icon="{ui:SymbolIcon Pulse20}" Margin="0,8,15,0">
+            Icon="{ui:SymbolIcon Pulse20}" Margin="0,8,0,0">
                         <ui:CardExpander.Header>
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -1704,7 +1595,7 @@ Icon="{ui:SymbolIcon Pulse20}" Margin="0,8,15,0" Visibility="{Binding IntelUVVis
                     <ui:CardExpander Name="sdAmdPBO"
             IsEnabled="True"
             IsExpanded="False"
-            Icon="{ui:SymbolIcon TopSpeed20}" Margin="0,8,15,0" Visibility="{Binding AmdPBOVisibility}">
+            Icon="{ui:SymbolIcon TopSpeed20}" Margin="0,8,0,0" Visibility="{Binding AmdPBOVisibility}">
                         <ui:CardExpander.Header>
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -1748,7 +1639,7 @@ Icon="{ui:SymbolIcon Pulse20}" Margin="0,8,15,0" Visibility="{Binding IntelUVVis
                     <ui:CardExpander Name="sdAmdCO"
             IsEnabled="True"
             IsExpanded="False"
-            Icon="{ui:SymbolIcon TopSpeed20}" Margin="0,8,15,0" Visibility="{Binding AmdCOVisibility}">
+            Icon="{ui:SymbolIcon TopSpeed20}" Margin="0,8,0,0" Visibility="{Binding AmdCOVisibility}">
                         <ui:CardExpander.Header>
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -1782,13 +1673,13 @@ Icon="{ui:SymbolIcon Pulse20}" Margin="0,8,15,0" Visibility="{Binding IntelUVVis
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
                                     <CheckBox Name="cbAllCO" IsChecked="{Binding IsAllCOEnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-                                    <ui:NumberBox Name="nudAllCO" Value="{Binding AllCO, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Maximum="30" Minimum="-50" Grid.Column="1" SmallChange="1" MaxDecimalPlaces="0"/>
-                                    <Slider Name="sdAllCO" Maximum="30" Minimum="-50" Grid.Column="2" Margin="12,0,0,0" TickFrequency="1" VerticalAlignment="Center" IsSnapToTickEnabled="True" TouchDown="SizeSlider_TouchDown" Value="{Binding ElementName=nudAllCO, Path=Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                                    <ui:NumberBox Name="nudAllCO" Value="{Binding AllCO, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Maximum="{Binding CurveMaximum}" Minimum="-50" Grid.Column="1" SmallChange="1" MaxDecimalPlaces="0"/>
+                                    <Slider Name="sdAllCO" Maximum="{Binding CurveMaximum}" Minimum="-50" Grid.Column="2" Margin="12,0,0,0" TickFrequency="1" VerticalAlignment="Center" IsSnapToTickEnabled="True" TouchDown="SizeSlider_TouchDown" Value="{Binding ElementName=nudAllCO, Path=Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                                 </Grid>
                                 <StackPanel>
                                     <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                                         <TextBlock FontWeight="DemiBold" FontSize="13" Foreground="{DynamicResource TextFillColorPrimaryBrush}">iGPU Offset</TextBlock>
-                                        <ui:SymbolIcon Symbol="Info20" Margin="6,0,0,-2" Foreground="{DynamicResource TextFillColorPrimaryBrush}" ToolTip="Allows control to change the iGPU Curve Optimiser Frequency/Voltage curve offset" VerticalAlignment="Bottom" />
+                                        <ui:SymbolIcon Symbol="Info20" Margin="6,0,0,-2" Foreground="{DynamicResource TextFillColorPrimaryBrush}" ToolTip="{Binding GfxOffsetDescription}" VerticalAlignment="Bottom" />
                                     </StackPanel>
                                     <Grid Margin="0,8,0,0">
                                         <Grid.ColumnDefinitions>
@@ -1797,8 +1688,8 @@ Icon="{ui:SymbolIcon Pulse20}" Margin="0,8,15,0" Visibility="{Binding IntelUVVis
                                             <ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
                                         <CheckBox Name="cbGfxCO" IsChecked="{Binding IsGfxCOEnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-                                        <ui:NumberBox Name="nudGfxCO" Value="{Binding GfxCO, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Maximum="30" Minimum="-50" Grid.Column="1" SmallChange="1" MaxDecimalPlaces="0"/>
-                                        <Slider Name="sdGfxCO" Maximum="30" Minimum="-50" Grid.Column="2" Margin="12,0,0,0" TickFrequency="1" VerticalAlignment="Center" IsSnapToTickEnabled="True" TouchDown="SizeSlider_TouchDown" Value="{Binding ElementName=nudGfxCO, Path=Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                                        <ui:NumberBox Name="nudGfxCO" Value="{Binding GfxCO, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Maximum="{Binding CurveMaximum}" Minimum="-50" Grid.Column="1" SmallChange="1" MaxDecimalPlaces="0"/>
+                                        <Slider Name="sdGfxCO" Maximum="{Binding CurveMaximum}" Minimum="-50" Grid.Column="2" Margin="12,0,0,0" TickFrequency="1" VerticalAlignment="Center" IsSnapToTickEnabled="True" TouchDown="SizeSlider_TouchDown" Value="{Binding ElementName=nudGfxCO, Path=Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                                     </Grid>
                                 </StackPanel>
                             </StackPanel>
@@ -1807,7 +1698,7 @@ Icon="{ui:SymbolIcon Pulse20}" Margin="0,8,15,0" Visibility="{Binding IntelUVVis
                     <ui:CardExpander Name="sdAmdCCD1CO" Visibility="{Binding AmdCCD1COVisibility}"
             IsEnabled="True"
             IsExpanded="False"
-            Icon="{ui:SymbolIcon TopSpeed20}" Margin="0,8,15,0">
+            Icon="{ui:SymbolIcon TopSpeed20}" Margin="0,8,0,0">
                         <ui:CardExpander.Header>
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -2086,7 +1977,7 @@ Icon="{ui:SymbolIcon Pulse20}" Margin="0,8,15,0" Visibility="{Binding IntelUVVis
                     <ui:CardExpander Name="sdAmdCCD2CO" Visibility="{Binding AmdCCD2COVisibility}"
             IsEnabled="True"
             IsExpanded="False"
-            Icon="{ui:SymbolIcon TopSpeed20}" Margin="0,8,15,0">
+            Icon="{ui:SymbolIcon TopSpeed20}" Margin="0,8,0,0">
                         <ui:CardExpander.Header>
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -2383,20 +2274,20 @@ Icon="{ui:SymbolIcon Pulse20}" Margin="0,8,15,0" Visibility="{Binding IntelUVVis
                     </ui:CardExpander>
                     <ui:CardControl Name="sdCcdAffinity"
 IsEnabled="True"
-Icon="{ui:SymbolIcon Grid20}" Margin="0,8,15,0" Visibility="{Binding CcdAffinityVisibility}">
+Icon="{ui:SymbolIcon Grid20}" Margin="0,8,0,0" Visibility="{Binding CcdAffinityVisibility}">
                         <ui:CardControl.Header>
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
                                     <TextBlock
                 FontSize="14"
                 FontWeight="Medium"
                 Text="CCD Affinity Mode" />
                                     <TextBlock
-                FontSize="12"
+                FontSize="12" TextWrapping="Wrap"
                 Foreground="{DynamicResource TextFillColorTertiaryBrush}"
                 Text="Directs threads to selected CCDs, trimming cross-die traffic and fine-tuning performance."/>
                                 </StackPanel>
@@ -2413,20 +2304,20 @@ Icon="{ui:SymbolIcon Grid20}" Margin="0,8,15,0" Visibility="{Binding CcdAffinity
                     </ui:CardControl>
                     <ui:CardControl Name="sdAmdPowerProfile"
             IsEnabled="True"
-            Icon="{ui:SymbolIcon FastAcceleration20}" Margin="0,8,15,0" Visibility="{Binding AmdPowerProfileVisibility}">
+            Icon="{ui:SymbolIcon FastAcceleration20}" Margin="0,8,0,0" Visibility="{Binding AmdPowerProfileVisibility}">
                         <ui:CardControl.Header>
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
                                     <TextBlock
                             FontSize="14"
                             FontWeight="Medium"
                             Text="AMD Boost Profile" />
                                     <TextBlock
-                            FontSize="12"
+                            FontSize="12" TextWrapping="Wrap"
                             Foreground="{DynamicResource TextFillColorTertiaryBrush}"
                             Text="Provides the ability to set a manual boost profile which impact on boost delay."/>
                                 </StackPanel>
@@ -2443,20 +2334,20 @@ Icon="{ui:SymbolIcon Grid20}" Margin="0,8,15,0" Visibility="{Binding CcdAffinity
                     </ui:CardControl>
                     <ui:CardControl Name="sdRefreshRate"
 IsEnabled="True"
-Icon="{ui:SymbolIcon Desktop20}" Margin="0,8,15,0" Visibility="{Binding RefreshRateVisibility}">
+Icon="{ui:SymbolIcon Desktop20}" Margin="0,8,0,0" Visibility="{Binding RefreshRateVisibility}">
                         <ui:CardControl.Header>
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
                                     <TextBlock
                 FontSize="14"
                 FontWeight="Medium"
                 Text="Display Refresh Rate" />
                                     <TextBlock
-                FontSize="12"
+                FontSize="12" TextWrapping="Wrap"
                 Foreground="{DynamicResource TextFillColorTertiaryBrush}"
                 Text="Provides the ability to set a custom supported display refresh rate. May not work for everyone!"/>
                                 </StackPanel>
@@ -2469,7 +2360,7 @@ Icon="{ui:SymbolIcon Desktop20}" Margin="0,8,15,0" Visibility="{Binding RefreshR
                         </ui:CardControl.Header>
                     </ui:CardControl>
                     <ui:CardExpander Name="sdWindowsProcessorPower"
-                                     Margin="0,8,15,0"
+                                     Margin="0,8,0,0"
                                      IsEnabled="True"
                                      IsExpanded="False"
                                      Icon="{ui:SymbolIcon Power20}">
@@ -2600,20 +2491,20 @@ Icon="{ui:SymbolIcon Desktop20}" Margin="0,8,15,0" Visibility="{Binding RefreshR
                     </ui:CardExpander>
                     <ui:CardControl Name="sdPowerMode"
 IsEnabled="True"
-Icon="{ui:SymbolIcon Power20}" Margin="0,8,15,0" Visibility="{Binding PowerModeVisibility}">
+Icon="{ui:SymbolIcon Power20}" Margin="0,8,0,0" Visibility="{Binding PowerModeVisibility}">
                         <ui:CardControl.Header>
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
                                     <TextBlock
                 FontSize="14"
                 FontWeight="Medium"
                 Text="Windows Power Mode" />
                                     <TextBlock
-                FontSize="12"
+                FontSize="12" TextWrapping="Wrap"
                 Foreground="{DynamicResource TextFillColorTertiaryBrush}"
                 Text="Provides the ability to change the Windows power mode from a preset."/>
                                 </StackPanel>
@@ -2639,20 +2530,20 @@ Icon="{ui:SymbolIcon Power20}" Margin="0,8,15,0" Visibility="{Binding PowerModeV
                     </ui:CardControl>
                     <ui:CardControl Name="sdAsusPower"
 IsEnabled="True"
-Icon="{ui:SymbolIcon Power20}" Margin="0,8,15,0" Visibility="{Binding AsusPowerVisibility}">
+Icon="{ui:SymbolIcon Power20}" Margin="0,8,0,0" Visibility="{Binding AsusPowerVisibility}">
                         <ui:CardControl.Header>
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
                                     <TextBlock
                 FontSize="14"
                 FontWeight="Medium"
                 Text="ASUS Power Profile" />
                                     <TextBlock
-                FontSize="12"
+                FontSize="12" TextWrapping="Wrap"
                 Foreground="{DynamicResource TextFillColorTertiaryBrush}"
                 Text="Provides the ability to set an ASUS power profile. This will override Armoury Crate!"/>
                                 </StackPanel>
@@ -2670,20 +2561,20 @@ Icon="{ui:SymbolIcon Power20}" Margin="0,8,15,0" Visibility="{Binding AsusPowerV
                     </ui:CardControl>
                     <ui:CardControl Name="sdAsusUlti"
 IsEnabled="True"
-Icon="{ui:SymbolIcon FastAcceleration20}" Margin="0,8,15,0" Visibility="{Binding AsusUltiVisibility}">
+Icon="{ui:SymbolIcon FastAcceleration20}" Margin="0,8,0,0" Visibility="{Binding AsusUltiVisibility}">
                         <ui:CardControl.Header>
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
                                     <TextBlock
                 FontSize="14"
                 FontWeight="Medium"
                 Text="ASUS GPU Ultimate Mode" />
                                     <TextBlock
-                FontSize="12"
+                FontSize="12" TextWrapping="Wrap"
                 Foreground="{DynamicResource TextFillColorTertiaryBrush}"
                 Text="Provides the ability to manually toggle MUX switch on/off. This will override Armoury Crate!"/>
                                 </StackPanel>
@@ -2697,20 +2588,20 @@ Icon="{ui:SymbolIcon FastAcceleration20}" Margin="0,8,15,0" Visibility="{Binding
                     </ui:CardControl>
                     <ui:CardControl Name="sdAsusEco"
 IsEnabled="True"
-Icon="{ui:SymbolIcon LeafTwo20}" Margin="0,8,15,0" Visibility="{Binding AsusEcoVisibility}">
+Icon="{ui:SymbolIcon LeafTwo20}" Margin="0,8,0,0" Visibility="{Binding AsusEcoVisibility}">
                         <ui:CardControl.Header>
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
                                     <TextBlock
                 FontSize="14"
                 FontWeight="Medium"
                 Text="ASUS iGPU Only Mode" />
                                     <TextBlock
-                FontSize="12"
+                FontSize="12" TextWrapping="Wrap"
                 Foreground="{DynamicResource TextFillColorTertiaryBrush}"
                 Text="Provides the ability to toggle iGPU only mode on/off. This will override Armoury Crate!"/>
                                 </StackPanel>

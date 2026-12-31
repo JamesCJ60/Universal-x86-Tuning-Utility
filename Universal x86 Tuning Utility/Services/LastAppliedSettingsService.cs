@@ -9,6 +9,11 @@ namespace Universal_x86_Tuning_Utility.Services
     {
         private static readonly object Sync = new();
         private static LastAppliedSettings? current;
+        private static volatile LastAppliedSettings? global;
+        private static volatile string? activePremade;
+        internal static LastAppliedSettings? Global => global;
+        internal static string? ActivePremade => activePremade;
+        internal static event Action? PremadeChanged;
 
         public static event EventHandler? Changed;
 
@@ -23,28 +28,42 @@ namespace Universal_x86_Tuning_Utility.Services
             }
         }
 
-        public static void Update(string arguments, string? presetName, bool localizePresetName, bool fromAutomation = false)
+        internal static void ClearPremade()
         {
-            var notifyEvenWhenUnchanged = fromAutomation;
-            LastAppliedSettings value;
             lock (Sync)
             {
-                if (!fromAutomation && string.IsNullOrWhiteSpace(presetName) && string.Equals(current?.Arguments, arguments, StringComparison.Ordinal))
+                if (activePremade == null) return;
+                activePremade = null;
+            }
+            PremadeChanged?.Invoke();
+        }
+
+        public static void Update(string arguments, string? presetName, bool localizePresetName, bool fromAutomation = false,
+            bool isGlobal = false, bool reapply = false, bool restored = false)
+        {
+            bool notify;
+            bool selectionChanged;
+            lock (Sync)
+            {
+                bool preserve = reapply && current?.Arguments == arguments;
+                if (preserve && string.IsNullOrWhiteSpace(presetName))
                 {
                     presetName = current?.PresetName;
                     localizePresetName = current?.LocalizePresetName ?? false;
                     fromAutomation = current?.FromAutomation ?? false;
                 }
 
-                value = new LastAppliedSettings(arguments, presetName, localizePresetName, fromAutomation);
-                if (value == current && !notifyEvenWhenUnchanged)
-                {
-                    return;
-                }
-
+                var next = restored || preserve ? activePremade : localizePresetName ? presetName : null;
+                selectionChanged = next != activePremade;
+                activePremade = next;
+                var value = new LastAppliedSettings(arguments, presetName, localizePresetName, fromAutomation);
+                if (isGlobal) global = value;
+                notify = fromAutomation || value != current;
                 current = value;
             }
 
+            if (selectionChanged) PremadeChanged?.Invoke();
+            if (!notify) return;
             var dispatcher = Application.Current?.Dispatcher;
             if (dispatcher != null && !dispatcher.CheckAccess())
             {

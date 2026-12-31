@@ -22,7 +22,6 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
-using System.Windows.Forms;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Threading;
@@ -30,7 +29,7 @@ using Universal_x86_Tuning_Utility.Properties;
 using Universal_x86_Tuning_Utility.Scripts;
 using Universal_x86_Tuning_Utility.Scripts.Intel_Backend;
 using Universal_x86_Tuning_Utility.Scripts.Misc;
-using Universal_x86_Tuning_Utility.Scripts.UXTU_Super_Resolution;
+
 using Universal_x86_Tuning_Utility.Services;
 using Wpf.Ui.Controls;
 using Wpf.Ui;
@@ -46,8 +45,14 @@ namespace Universal_x86_Tuning_Utility.Views.Windows
     {
         public ViewModels.MainWindowViewModel ViewModel { get; set; }
 
+        [DllImport("user32.dll")]
+        private static extern bool SetForegroundWindow(nint window);
+
+        private readonly OverlayManagerService _overlay;
+        private SuperResolutionService? _superResolution;
         private readonly ApplicationRuntimeService _runtime;
         private readonly ApplicationExitService _exit;
+        private readonly ControllerNavigation _controller;
         private bool _forceClose, _closing, _shutdownComplete;
         public static bool isMini { get; private set; }
         public static NavigationView _mainWindowNav;
@@ -57,8 +62,10 @@ namespace Universal_x86_Tuning_Utility.Views.Windows
         public static bool IsPageSelected(Type pageType) =>
             _mainWindowNav?.SelectedItem is INavigationViewItem item && item.TargetPageType == pageType;
 
-        public MainWindow(ViewModels.MainWindowViewModel viewModel, INavigationViewPageProvider pageProvider, INavigationService navigationService, ApplicationRuntimeService runtime, ApplicationExitService exit)
+        public MainWindow(ViewModels.MainWindowViewModel viewModel, INavigationViewPageProvider pageProvider, INavigationService navigationService, ApplicationRuntimeService runtime,
+            ApplicationExitService exit, OverlayManagerService overlay)
         {
+            _overlay = overlay;
             _runtime = runtime;
             _exit = exit;
             _exit.ExitRequested += OnExitRequested;
@@ -70,15 +77,21 @@ namespace Universal_x86_Tuning_Utility.Views.Windows
             _mainWindowNav = RootNavigation;
 
             SetupNavigationService(pageProvider);
+            _controller = new ControllerNavigation(this, RootNavigation, tbMain.TrailingContent as FrameworkElement);
 
             SetupUI();
-            if (Settings.Default.StartMini)
+            var startupState = Settings.Default.StartupWindowState;
+            if (startupState == WindowState.Minimized)
             {
                 ShowActivated = false;
                 Opacity = 0;
             }
+            else if (startupState == WindowState.Maximized)
+            {
+                if (Settings.Default.StartMaximised == null) MaxHeight = SystemParameters.MaximizedPrimaryScreenHeight;
+                WindowState = WindowState.Maximized;
+            }
             LastAppliedSettingsService.Changed += OnLastAppliedSettingsChanged;
-            Loaded += async (_, _) => { try { await _runtime.StartAsync(); } catch (Exception error) { DiagnosticLogger.LogError(error, "Failed to start application runtime"); } };
         }
 
         private void SetupNavigationService(INavigationViewPageProvider pageProvider)
@@ -116,6 +129,7 @@ namespace Universal_x86_Tuning_Utility.Views.Windows
 
         protected override void OnClosed(EventArgs e)
         {
+            _controller.Dispose();
             LastAppliedSettingsService.Changed -= OnLastAppliedSettingsChanged;
             _tray?.Dispose();
             base.OnClosed(e);
@@ -126,6 +140,7 @@ namespace Universal_x86_Tuning_Utility.Views.Windows
         {
             base.OnSourceInitialized(e);
             var source = HwndSource.FromHwnd(new WindowInteropHelper(this).Handle);
+            _superResolution = new SuperResolutionService(source, _overlay);
             _tray = new TrayIcon(source, ToggleTrayWindow, OpenTrayMenu);
             _tray.RegistrationChanged += UpdateTrayVisibility;
         }
@@ -163,7 +178,7 @@ namespace Universal_x86_Tuning_Utility.Views.Windows
             TrayMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
             TrayMenu.IsOpen = true;
             if (PresentationSource.FromVisual(TrayMenu) is HwndSource popup)
-                Scripts.UXTU_Super_Resolution.NativeMethods.SetForegroundWindow(popup.Handle);
+                SetForegroundWindow(popup.Handle);
         }
 
         private void TraySubmenu_Loaded(object sender, RoutedEventArgs e)
@@ -294,7 +309,7 @@ namespace Universal_x86_Tuning_Utility.Views.Windows
                 var command = PresetCatalogService.GetCustomCommands(preset);
                 if (!string.IsNullOrWhiteSpace(command))
                 {
-                    if (preset.IsAmdOC)
+                    if (Family.IsSmu8 || Family.IsZen && preset.IsAmdOC)
                         await RyzenAdj_To_UXTU.TranslateHardwarePresetAsync(command, presetName);
                     else
                         await RyzenAdj_To_UXTU.TranslateAsync(command, appliedName: presetName);
@@ -303,6 +318,8 @@ namespace Universal_x86_Tuning_Utility.Views.Windows
 
                 Settings.Default.cstmPreset = presetName;
                 Settings.Default.CommandString = command;
+                Settings.Default.premadePreset = -1;
+                if (string.IsNullOrWhiteSpace(command)) LastAppliedSettingsService.ClearPremade();
                 Settings.Default.Save();
             }
             catch (Exception ex)
@@ -316,33 +333,8 @@ namespace Universal_x86_Tuning_Utility.Views.Windows
             }
         }
 
-        private static PresetManager CreateCustomPresetManager()
-        {
-            var fileName = Family.TYPE switch
-            {
-                Family.ProcessorType.Amd_Apu => "apuPresets.json",
-                Family.ProcessorType.Amd_Desktop_Cpu => "amdDtCpuPresets.json",
-                Family.ProcessorType.Intel => "intelPresets.json",
-                _ => "apuPresets.json"
-            };
-
-            return new PresetManager(Settings.Default.Path + fileName);
-        }
-
-        private static Task TranslatePresetAsync(string commands, string? configuredName)
-        {
-            var context = configuredName switch
-            {
-                string value when value.Contains("PM - Eco", StringComparison.Ordinal) => ("Eco Preset", true),
-                string value when value.Contains("PM - Bal", StringComparison.Ordinal) => ("Balanced Preset", true),
-                string value when value.Contains("PM - Perf", StringComparison.Ordinal) => ("Performance Preset", true),
-                string value when value.Contains("PM - Ext", StringComparison.Ordinal) => ("Extreme Preset", true),
-                string value when !string.IsNullOrWhiteSpace(value) && !string.Equals(value, "None", StringComparison.OrdinalIgnoreCase) => (value, false),
-                _ => ((string?)null, false)
-            };
-
-            return RyzenAdj_To_UXTU.TranslateAsync(commands, appliedName: context.Item1, localizeAppliedName: context.Item2);
-        }
+        private static PresetManager CreateCustomPresetManager() =>
+            new(System.IO.Path.Combine(Settings.Default.Path, PresetCatalogService.CustomPresetFileName));
 
         private void OnLastAppliedSettingsChanged(object? sender, EventArgs e)
         {
@@ -379,12 +371,12 @@ namespace Universal_x86_Tuning_Utility.Views.Windows
             _closing = true;
             try
             {
+                if (_superResolution != null) await _superResolution.DisposeAsync();
                 await ((App)Application.Current).StopAutomationAsync();
                 await _runtime.StopAsync();
                 await ViewModels.PageViewModel.StopAllAsync();
                 Settings.Default.isAdaptiveModeRunning = false;
                 Settings.Default.Save();
-                Controller.magWindow?.Dispose();
                 _exit.ExitRequested -= OnExitRequested;
                 _exit.CompleteExit();
             }
@@ -392,33 +384,27 @@ namespace Universal_x86_Tuning_Utility.Views.Windows
             finally { _shutdownComplete = true; Application.Current.Shutdown(); }
         }
 
-        private void mainWindow_Loaded(object sender, RoutedEventArgs e)
+        private async void mainWindow_Loaded(object sender, RoutedEventArgs e)
         {
             Loaded -= mainWindow_Loaded;
-            Dispatcher.BeginInvoke(
-                DispatcherPriority.ApplicationIdle,
-                new Action(() => Controller.SetUpMagWindow(this)));
 
-            if (Settings.Default.StartMini == true)
+            if (Settings.Default.StartMini)
             {
-                this.WindowState = WindowState.Minimized;
-            }
-            else
-            {
-                if (GetSystemInfo.Manufacturer.ToUpper().Contains("AYANEO") || GetSystemInfo.Manufacturer.ToUpper().Contains("GPD") || GetSystemInfo.Product.ToUpper().Contains("ONEXPLAYER"))
-                {
-                    int displayCount = Screen.AllScreens.Length;
-                    if (displayCount < 2)
-                    {
-                        this.MaxHeight = SystemParameters.MaximizedPrimaryScreenHeight;
-                        this.WindowState = WindowState.Maximized;
-                    }
-                }
+                WindowState = WindowState.Minimized;
             }
 
             _ = Task.Run(PremadePresets.SetPremadePresets);
             Opacity = 1;
             ShowActivated = true;
+
+            bool startAdaptive = Settings.Default.OpenGamesOnStartup && Settings.Default.isStartAdpative;
+            try
+            {
+                await _runtime.StartAsync();
+                if (startAdaptive && !_closing && Settings.Default.isStartAdpative)
+                    await App.GetService<ViewModels.AdaptiveViewModel>().EnsureInitialisedAsync();
+            }
+            catch (Exception error) { DiagnosticLogger.LogError(error, "Failed to start application runtime"); }
         }
     }
 }

@@ -115,6 +115,8 @@ public partial class CustomPresetsViewModel : PageViewModel, ICustomPresetComman
         internal void RefreshTuningText()
         {
             OnPropertyChanged(nameof(AmdCpuTuneDescription));
+            OnPropertyChanged(nameof(BoostDurationDescription));
+            OnPropertyChanged(nameof(GfxOffsetDescription));
             OnPropertyChanged(nameof(IntelCurveStatus));
             OnPropertyChanged(nameof(IntelReadCurvesLabel));
             foreach (var row in IntelClockFields.Concat(IntelPlatformFields).Concat(IntelEfficientRatios)) row.RefreshText();
@@ -237,28 +239,28 @@ public partial class CustomPresetsViewModel : PageViewModel, ICustomPresetComman
             }
         }
 
-        private bool ValidateIntelOptions()
+        private bool ValidateIntelOptions(bool showError = true)
         {
             if (Family.TYPE != Family.ProcessorType.Intel) return true;
             foreach (var field in IntelClockFields.Concat(IntelPlatformFields))
             {
                 if (!field.IsEnabled || IntelTuningCommands.IsValid(field.Key, field.PresetValue)) continue;
-                _interaction.ShowError($"{field.Label}: {field.Format}");
+                if (showError) _interaction.ShowError($"{field.Label}: {field.Format}");
                 return false;
             }
             if (IntelEfficientRatios.SkipWhile(row => row.IsEnabled).Any(row => row.IsEnabled))
             {
-                _interaction.ShowError(LocalizationService.Get("Enable the earlier E-core ratios first."));
+                if (showError) _interaction.ShowError(LocalizationService.Get("Enable the earlier E-core ratios first."));
                 return false;
             }
             if (IsIntelUncoreEnabled && IntelUncoreMinimum > IntelUncoreMaximum)
             {
-                _interaction.ShowError(LocalizationService.Get("The minimum uncore ratio cannot exceed the maximum."));
+                if (showError) _interaction.ShowError(LocalizationService.Get("The minimum uncore ratio cannot exceed the maximum."));
                 return false;
             }
             if (IsIntelPL1Enabled && IsIntelPL2Enabled && IntelPL2 < IntelPL1)
             {
-                _interaction.ShowError(LocalizationService.Get("Intel PL2 must be at least PL1."));
+                if (showError) _interaction.ShowError(LocalizationService.Get("Intel PL2 must be at least PL1."));
                 return false;
             }
             return true;
@@ -338,6 +340,7 @@ public partial class CustomPresetsViewModel : PageViewModel, ICustomPresetComman
         private Visibility _amdApuCPUVisibility = Visibility.Visible;
 
         [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(CanSetBoostDuration))]
         private bool _isSTAPMPowEnabled = false;
 
         [ObservableProperty]
@@ -530,6 +533,9 @@ public partial class CustomPresetsViewModel : PageViewModel, ICustomPresetComman
         private double _softMaxVCNClk = 400;
 
         [ObservableProperty]
+        private SuperResolutionOptions _superResolution = new();
+
+        [ObservableProperty]
         private bool _isUXTUSREnabled = false;
 
         [ObservableProperty]
@@ -539,7 +545,7 @@ public partial class CustomPresetsViewModel : PageViewModel, ICustomPresetComman
         private bool _isAutoCapEnabled = false;
 
         [ObservableProperty]
-        private double _sharp = 5;
+        private double _sharp = 35;
 
         [ObservableProperty]
         private int _resScaleIndex = 0;
@@ -933,11 +939,42 @@ public partial class CustomPresetsViewModel : PageViewModel, ICustomPresetComman
         private int radeonGpuCount;
         private int nvidiaGpuCount;
 
-        int[] clockRatio = null;
+        private int[]? clockRatio;
+        public int ApuTemperatureMaximum => Family.IsSmu8 ? Smu8Commands.MaximumTemperature : 105;
+        public int ApuPowerMaximum => Family.IsSmu8 ? Smu8Commands.MaximumPower : 300;
+        public int BoostDurationMaximum => Family.IsSmu8 ? Smu8Commands.MaximumTime : 1024;
+        public int BoostDurationMinimum => Family.IsSmu8 ? 0 : 2;
+        public int CurveMaximum => Family.IsSmu8 ? 0 : 30;
+        public Visibility NonSmu8Visibility => Family.IsSmu8 ? Visibility.Collapsed : Visibility.Visible;
+        public bool CanSetBoostDuration => !Family.IsSmu8 || IsSTAPMPowEnabled;
+        public string BoostDurationDescription => ApuDescription(
+            "Controls how long the APU stays within the fast boost power limit",
+            "Enable the STAPM power limit to set the boost duration.");
+        public string GfxOffsetDescription => ApuDescription(
+            "Allows control to change the iGPU Curve Optimiser Frequency/Voltage curve offset",
+            "An offset of 0 sets the iGPU voltage to 1000 mV.");
+
+        private static string ApuDescription(string description, string smu8Note)
+        {
+            var text = LocalizationService.Get(description);
+            return Family.IsSmu8 ? text + Environment.NewLine + LocalizationService.Get(smu8Note) : text;
+        }
+
+        private void InitialisePreZenControls()
+        {
+            AmdCPUVisibility = AmdCpuThermalVisibility = AmdApuVRMVisibility = Visibility.Collapsed;
+            AmdPBOVisibility = AmdApuiGPUClkVisibility = Visibility.Collapsed;
+            IntelCPUVisibility = IntelUVVisibility = IntelBalVisibility = IntelCoreRatioVisibility = Visibility.Collapsed;
+            AmdApuCPUVisibility = AmdApuThermalVisibility = AmdCOVisibility = AmdPowerProfileVisibility =
+                Family.IsSmu8 ? Visibility.Visible : Visibility.Collapsed;
+            if (Family.IsSmu8)
+                DefaultAPUPreset.apuSTAPMPow = DefaultAPUPreset.apuSlowPow = DefaultAPUPreset.apuFastPow = 8;
+        }
+
         protected override async Task InitializeAsync()
         {
 
-            presetManager = new PresetManager(Settings.Default.Path + GetPresetFileName());
+            presetManager = new PresetManager(GetPresetPath());
 
             CcdAffinityVisibility = Visibility.Collapsed;
 
@@ -945,7 +982,9 @@ public partial class CustomPresetsViewModel : PageViewModel, ICustomPresetComman
             NVIDIAVisibility = Visibility.Collapsed;
             RefreshRateVisibility = Visibility.Collapsed;
 
-            if (Family.TYPE == Family.ProcessorType.Amd_Apu)
+            if (Family.IsPreZen || Family.TYPE == Family.ProcessorType.Unknown)
+                InitialisePreZenControls();
+            else if (Family.TYPE == Family.ProcessorType.Amd_Apu)
             {
                 AmdCPUVisibility = Visibility.Collapsed;
                 AmdCpuThermalVisibility = Visibility.Collapsed;
@@ -1004,7 +1043,7 @@ public partial class CustomPresetsViewModel : PageViewModel, ICustomPresetComman
                 }
             }
 
-            if (Family.TYPE == Family.ProcessorType.Amd_Desktop_Cpu)
+            else if (Family.TYPE == Family.ProcessorType.Amd_Desktop_Cpu)
             {
                 AmdApuCPUVisibility = Visibility.Collapsed;
                 AmdApuThermalVisibility = Visibility.Collapsed;
@@ -1095,511 +1134,378 @@ public partial class CustomPresetsViewModel : PageViewModel, ICustomPresetComman
 
 
         [RelayCommand]
-        private async Task ApplyPresetAsync()
+        private async Task ApplyPresetAsync() => await ApplyCurrentPresetAsync();
+
+        internal async Task<bool> ApplyCurrentPresetAsync(Func<Task<bool>>? stopAdaptive = null)
         {
-            if (!ValidateIntelOptions() || !ValidateRyzenManualOptions()) return;
+            var showError = stopAdaptive == null;
+            if (IsDisposed || !ValidateIntelOptions(showError) || !ValidateRyzenManualOptions(showError)) return false;
             var commandValues = getCommandValues();
+            var presetName = GetSelectedPresetName();
+            if (stopAdaptive != null && (string.IsNullOrWhiteSpace(commandValues) || !await stopAdaptive() ||
+                IsDisposed || presetName != GetSelectedPresetName())) return false;
             if (!string.IsNullOrWhiteSpace(commandValues))
             {
                 try
                 {
-                    if (Family.TYPE == Family.ProcessorType.Intel || IsAmdOCEnabled)
-                        await RyzenAdj_To_UXTU.TranslateHardwarePresetAsync(commandValues, GetSelectedPresetName());
+                    if (Family.TYPE == Family.ProcessorType.Intel || Family.IsSmu8 || IsAmdOCEnabled)
+                        await RyzenAdj_To_UXTU.TranslateHardwarePresetAsync(commandValues, presetName);
                     else
-                        await _application.ApplyAsync(commandValues, appliedName: GetSelectedPresetName());
+                        await _application.ApplyAsync(commandValues, appliedName: presetName);
                 }
                 catch (Exception ex)
                 {
-                    _interaction.ShowError(ex.Message + Environment.NewLine + "Earlier settings in this preset may already have taken effect.");
-                    return;
+                    if (showError) _interaction.ShowError(LocalizationService.Get(ex.Message) + Environment.NewLine +
+                        LocalizationService.Get("Some settings in this preset may already have been applied."));
+                    else Serilog.Log.Warning(ex, "Could not apply the custom preset from Game Bar");
+                    return false;
                 }
                 _interaction.Notify("Preset Applied", "Your custom preset settings have been applied!");
             }
 
             Settings.Default.CommandString = commandValues;
+            Settings.Default.premadePreset = -1;
+            if (string.IsNullOrWhiteSpace(commandValues)) LastAppliedSettingsService.ClearPremade();
             Settings.Default.Save();
-
+            return true;
         }
 
         [RelayCommand]
         private void SavePreset()
         {
-            if (!ValidateIntelOptions() || !ValidateRyzenManualOptions()) return;
-            if (!PresetNameText.Contains("PM -"))
+            if (TrySavePreset(PresetNameText, true))
+                _interaction.Notify("Preset Saved", LocalizationService.Format("Your preset {0} has been saved successfully!", PresetNameText));
+        }
+
+        internal bool SaveSelectedPreset(string name) =>
+            !IsDisposed && !isUpdatingPresetValues && name == SelectedPresetName &&
+            presetManager.GetPreset(name) != null && TrySavePreset(name, false);
+
+        private bool TrySavePreset(string name, bool showError)
+        {
+            if (string.IsNullOrWhiteSpace(name) || name.Contains("PM -") ||
+                !ValidateIntelOptions(showError) || !ValidateRyzenManualOptions(showError)) return false;
+
+            Preset? preset = Family.TYPE switch
             {
-                if (Family.TYPE == Family.ProcessorType.Amd_Apu)
+                _ when Family.IsSmu8 => new Preset
                 {
-                    if (PresetNameText != "" && PresetNameText != null)
-                    {
-                        // Save a preset
-                        Preset preset = new Preset
-                        {
-                            apuTemp = (int)APUTemp,
-                            apuSkinTemp = (int)APUSkinTemp,
-                            apuSTAPMPow = (int)STAPMPow,
-                            apuSTAPMTime = (int)FastTime,
-                            apuFastPow = (int)FastPow,
-                            apuSlowPow = (int)SlowPow,
-                            apuSlowTime = (int)SlowTime,
-
-                            apuCpuTdc = (int)CpuVrmTdc,
-                            apuCpuEdc = (int)CpuVrmEdc,
-                            apuSocTdc = (int)SocVrmTdc,
-                            apuSocEdc = (int)SocVrmEdc,
-                            apuGfxTdc = (int)GfxVrmTdc,
-                            apuGfxEdc = (int)GfxVrmEdc,
-
-                            apuGfxClk = (int)APUiGPUClk,
-
-                            pboScalar = (int)PBOScaler,
-                            coAllCore = (int)AllCO,
-
-                            coGfx = (int)GfxCO,
-                            isCoGfx = (bool)IsGfxCOEnabled,
-
-                            boostProfile = (int)BoostIndex,
-
-                            rsr = (int)RSR,
-                            boost = (int)Boost,
-                            imageSharp = (int)ImageSharp,
-                            isRadeonGraphics = (bool)IsRadeonGraphEnabled,
-                            isRSR = (bool)IsRSREnabled,
-                            isBoost = (bool)IsBoostEnabled,
-                            isAntiLag = (bool)IsAntiLagEnabled,
-                            isImageSharp = (bool)IsImageSharpEnabled,
-                            isSync = (bool)IsSyncEnabled,
-
-                            ccd1Core1 = (int)CCD1Core1,
-                            ccd1Core2 = (int)CCD1Core2,
-                            ccd1Core3 = (int)CCD1Core3,
-                            ccd1Core4 = (int)CCD1Core4,
-                            ccd1Core5 = (int)CCD1Core5,
-                            ccd1Core6 = (int)CCD1Core6,
-                            ccd1Core7 = (int)CCD1Core7,
-                            ccd1Core8 = (int)CCD1Core8,
-                            ccd1Core9 = (int)CCD1Core9,
-                            ccd1Core10 = (int)CCD1Core10,
-                            ccd1Core11 = (int)CCD1Core11,
-                            ccd1Core12 = (int)CCD1Core12,
-
-                            ccd2Core1 = (int)CCD2Core1,
-                            ccd2Core2 = (int)CCD2Core2,
-                            ccd2Core3 = (int)CCD2Core3,
-                            ccd2Core4 = (int)CCD2Core4,
-                            ccd2Core5 = (int)CCD2Core5,
-                            ccd2Core6 = (int)CCD2Core6,
-                            ccd2Core7 = (int)CCD2Core7,
-                            ccd2Core8 = (int)CCD2Core8,
-                            ccd2Core9 = (int)CCD2Core9,
-                            ccd2Core10 = (int)CCD2Core10,
-                            ccd2Core11 = (int)CCD2Core11,
-                            ccd2Core12 = (int)CCD2Core12,
-
-                            commandValue = getCommandValues(),
-
-                            isApuTemp = (bool)IsAPUTempEnabled,
-                            isApuSkinTemp = (bool)IsAPUSkinTempEnabled,
-                            isApuSTAPMPow = (bool)IsSTAPMPowEnabled,
-                            isApuSlowPow = (bool)IsSlowPowEnabled,
-                            isApuSlowTime = (bool)IsSlowTimeEnabled,
-                            isApuFastPow = (bool)IsFastPowEnabled,
-                            isApuSTAPMTime = (bool)IsFastTimeEnabled,
-
-                            isApuCpuTdc = (bool)IsCpuVrmTdcEnabled,
-                            isApuCpuEdc = (bool)IsCpuVrmEdcEnabled,
-                            isApuSocTdc = (bool)IsSocVrmTdcEnabled,
-                            isApuSocEdc = (bool)IsSocVrmEdcEnabled,
-                            isApuGfxTdc = (bool)IsGfxVrmTdcEnabled,
-                            isApuGfxEdc = (bool)IsGfxVrmEdcEnabled,
-
-                            isApuGfxClk = (bool)IsAPUiGPUClkEnabled,
-
-                            isPboScalar = (bool)IsPBOScalerEnabled,
-                            isCoAllCore = (bool)IsAllCOEnabled,
-
-                            IsCCD1Core1 = (bool)IsCCD1Core1Enabled,
-                            IsCCD1Core2 = (bool)IsCCD1Core2Enabled,
-                            IsCCD1Core3 = (bool)IsCCD1Core3Enabled,
-                            IsCCD1Core4 = (bool)IsCCD1Core4Enabled,
-                            IsCCD1Core5 = (bool)IsCCD1Core5Enabled,
-                            IsCCD1Core6 = (bool)IsCCD1Core6Enabled,
-                            IsCCD1Core7 = (bool)IsCCD1Core7Enabled,
-                            IsCCD1Core8 = (bool)IsCCD1Core8Enabled,
-                            IsCCD1Core9 = (bool)IsCCD1Core9Enabled,
-                            IsCCD1Core10 = (bool)IsCCD1Core10Enabled,
-                            IsCCD1Core11 = (bool)IsCCD1Core11Enabled,
-                            IsCCD1Core12 = (bool)IsCCD1Core12Enabled,
-
-                            IsCCD2Core1 = (bool)IsCCD2Core1Enabled,
-                            IsCCD2Core2 = (bool)IsCCD2Core2Enabled,
-                            IsCCD2Core3 = (bool)IsCCD2Core3Enabled,
-                            IsCCD2Core4 = (bool)IsCCD2Core4Enabled,
-                            IsCCD2Core5 = (bool)IsCCD2Core5Enabled,
-                            IsCCD2Core6 = (bool)IsCCD2Core6Enabled,
-                            IsCCD2Core7 = (bool)IsCCD2Core7Enabled,
-                            IsCCD2Core8 = (bool)IsCCD2Core8Enabled,
-                            IsCCD2Core9 = (bool)IsCCD2Core9Enabled,
-                            IsCCD2Core10 = (bool)IsCCD2Core10Enabled,
-                            IsCCD2Core11 = (bool)IsCCD2Core11Enabled,
-                            IsCCD2Core12 = (bool)IsCCD2Core12Enabled,
-
-                            isNVIDIA = (bool)IsNVEnabled,
-                            nvMaxCoreClk = (int)NVMaxCore,
-                            nvCoreClk = (int)NVCore,
-                            nvMemClk = (int)NVMem,
-                            nvPower = (int)NVPower,
-
-                            IsAmdOC = (bool)IsAmdOCEnabled,
-                            amdClock = (int)AmdCpuClk,
-                            amdVID = (int)AmdVID,
-
-                            softMiniGPUClk = (int)SoftMiniGPUClk,
-                            softMinCPUClk = (int)SoftMinCPUClk,
-                            softMinFabClk = (int)SoftMinFabClk,
-                            softMinDataClk = (int)SoftMinDataClk,
-                            softMinSoCClk = (int)SoftMinSoCClk,
-                            softMinVCNClk = (int)SoftMinVCNClk,
-
-                            softMaxiGPUClk = (int)SoftMaxiGPUClk,
-                            softMaxCPUClk = (int)SoftMaxCPUClk,
-                            softMaxFabClk = (int)SoftMaxFabClk,
-                            softMaxDataClk = (int)SoftMaxDataClk,
-                            softMaxSoCClk = (int)SoftMaxSoCClk,
-                            softMaxVCNClk = (int)SoftMaxVCNClk,
-
-                            isSoftMiniGPUClk = (bool)IsSoftMiniGPUClkEnabled,
-                            isSoftMinCPUClk = (bool)IsSoftMinCPUClkEnabled,
-                            isSoftMinFabClk = (bool)IsSoftMinFabClkEnabled,
-                            isSoftMinDataClk = (bool)IsSoftMinDataClkEnabled,
-                            isSoftMinSoCClk = (bool)IsSoftMinSoCClkEnabled,
-                            isSoftMinVCNClk = (bool)IsSoftMinVCNClkEnabled,
-
-                            isSoftMaxiGPUClk = (bool)IsSoftMaxiGPUClkEnabled,
-                            isSoftMaxCPUClk = (bool)IsSoftMaxCPUClkEnabled,
-                            isSoftMaxFabClk = (bool)IsSoftMaxFabClkEnabled,
-                            isSoftMaxDataClk = (bool)IsSoftMaxDataClkEnabled,
-                            isSoftMaxSoCClk = (bool)IsSoftMaxSoCClkEnabled,
-                            isSoftMaxVCNClk = (bool)IsSoftMaxVCNClkEnabled,
-
-                            asusGPUUlti = (bool)IsASUSUltiEnabled,
-                            asusiGPU = (bool)IsASUSEcoEnabled,
-                            asusPowerProfile = (int)AsusPowerIndex,
-
-                            displayHz = (int)RefreshRateIndex,
-
-                            isMag = (bool)IsUXTUSREnabled,
-                            isVsync = (bool)IsVSyncEnabled,
-                            isRecap = (bool)IsAutoCapEnabled,
-                            Sharpness = (int)Sharp,
-                            ResScaleIndex = (int)ResScaleIndex,
-
-                            powerMode = (int)PowerModeIndex,
-                            windowsBoostMode = WindowsBoostModeIndex,
-                            isWindowsMinState = (bool)IsWindowsMinStateEnabled,
-                            windowsMinState = (int)WindowsMinState,
-                            isWindowsMaxState = (bool)IsWindowsMaxStateEnabled,
-                            windowsMaxState = (int)WindowsMaxState,
-                            isWindowsMaxFrequency = (bool)IsWindowsMaxFrequencyEnabled,
-                            windowsMaxFrequency = (int)WindowsMaxFrequency,
-                            isWindowsEpp = (bool)IsWindowsEppEnabled,
-                            windowsEpp = (int)WindowsEpp,
-                            isWindowsCoreParking = (bool)IsWindowsCoreParkingEnabled,
-                            windowsCoreParking = (int)WindowsCoreParking,
-                            isWindowsMaxUnparkedCores = (bool)IsWindowsMaxUnparkedCoresEnabled,
-                            windowsMaxUnparkedCores = (int)WindowsMaxUnparkedCores,
-                            ccdAffinity = (int)CcdAffinityIndex,
-                        };
-                        presetManager.SavePreset(PresetNameText, preset);
-                        if ( !PowerPresetOptions.Contains(PresetNameText) )
-                            PowerPresetOptions.Add(PresetNameText);
-
-                        SelectedPresetName = PresetNameText;
-                        Settings.Default.cstmPreset = PresetNameText;
-                        Settings.Default.Save();
-                        _interaction.Notify("Preset Saved", $"Your preset {PresetNameText} has been saved successfully!");
-
-                    }
-                }
-
-                if (Family.TYPE == Family.ProcessorType.Amd_Desktop_Cpu)
+                    apuTemp = (int)APUTemp,
+                    isApuTemp = IsAPUTempEnabled,
+                    apuSTAPMPow = (int)STAPMPow,
+                    isApuSTAPMPow = IsSTAPMPowEnabled,
+                    apuSTAPMTime = (int)FastTime,
+                    isApuSTAPMTime = IsSTAPMPowEnabled && IsFastTimeEnabled,
+                    apuFastPow = (int)FastPow,
+                    isApuFastPow = IsFastPowEnabled,
+                    apuSlowPow = (int)SlowPow,
+                    isApuSlowPow = IsSlowPowEnabled,
+                    coAllCore = (int)AllCO,
+                    isCoAllCore = IsAllCOEnabled,
+                    coGfx = (int)GfxCO,
+                    isCoGfx = IsGfxCOEnabled,
+                    boostProfile = BoostIndex
+                },
+                _ when Family.IsPreZen || Family.TYPE == Family.ProcessorType.Unknown => new Preset(),
+                Family.ProcessorType.Amd_Apu => new Preset
                 {
-                    if (PresetNameText != "" && PresetNameText != null)
-                    {
-                        // Save a preset
-                        Preset preset = new Preset
-                        {
-                            dtCpuTemp = (int)CPUTemp,
-                            dtCpuPPT = (int)PPT,
-                            dtCpuTDC = (int)TDC,
-                            dtCpuEDC = (int)EDC,
-                            pboScalar = (int)PBOScaler,
-                            coAllCore = (int)AllCO,
+                    apuTemp = (int)APUTemp,
+                    apuSkinTemp = (int)APUSkinTemp,
+                    apuSTAPMPow = (int)STAPMPow,
+                    apuSTAPMTime = (int)FastTime,
+                    apuFastPow = (int)FastPow,
+                    apuSlowPow = (int)SlowPow,
+                    apuSlowTime = (int)SlowTime,
 
-                            boostProfile = (int)BoostIndex,
+                    apuCpuTdc = (int)CpuVrmTdc,
+                    apuCpuEdc = (int)CpuVrmEdc,
+                    apuSocTdc = (int)SocVrmTdc,
+                    apuSocEdc = (int)SocVrmEdc,
+                    apuGfxTdc = (int)GfxVrmTdc,
+                    apuGfxEdc = (int)GfxVrmEdc,
 
-                            rsr = (int)RSR,
-                            boost = (int)Boost,
-                            imageSharp = (int)ImageSharp,
-                            isRadeonGraphics = (bool)IsRadeonGraphEnabled,
-                            isRSR = (bool)IsRSREnabled,
-                            isBoost = (bool)IsBoostEnabled,
-                            isAntiLag = (bool)IsAntiLagEnabled,
-                            isImageSharp = (bool)IsImageSharpEnabled,
-                            isSync = (bool)IsSyncEnabled,
+                    apuGfxClk = (int)APUiGPUClk,
 
-                            commandValue = getCommandValues(),
+                    pboScalar = (int)PBOScaler,
+                    coAllCore = (int)AllCO,
 
+                    coGfx = (int)GfxCO,
+                    isCoGfx = (bool)IsGfxCOEnabled,
 
-                            isDtCpuTemp = (bool)IsCPUTempEnabled,
-                            isDtCpuPPT = (bool)IsPPTEnabled,
-                            isDtCpuTDC = (bool)IsTDCEnabled,
-                            isDtCpuEDC = (bool)IsEDCEnabled,
-                            isPboScalar = (bool)IsPBOScalerEnabled,
-                            isCoAllCore = (bool)IsAllCOEnabled,
+                    boostProfile = (int)BoostIndex,
 
-                            coGfx = (int)GfxCO,
-                            isCoGfx = (bool)IsGfxCOEnabled,
+                    ccd1Core1 = (int)CCD1Core1,
+                    ccd1Core2 = (int)CCD1Core2,
+                    ccd1Core3 = (int)CCD1Core3,
+                    ccd1Core4 = (int)CCD1Core4,
+                    ccd1Core5 = (int)CCD1Core5,
+                    ccd1Core6 = (int)CCD1Core6,
+                    ccd1Core7 = (int)CCD1Core7,
+                    ccd1Core8 = (int)CCD1Core8,
+                    ccd1Core9 = (int)CCD1Core9,
+                    ccd1Core10 = (int)CCD1Core10,
+                    ccd1Core11 = (int)CCD1Core11,
+                    ccd1Core12 = (int)CCD1Core12,
 
-                            isNVIDIA = (bool)IsNVEnabled,
-                            nvMaxCoreClk = (int)NVMaxCore,
-                            nvCoreClk = (int)NVCore,
-                            nvMemClk = (int)NVMem,
-                            nvPower = (int)NVPower,
+                    ccd2Core1 = (int)CCD2Core1,
+                    ccd2Core2 = (int)CCD2Core2,
+                    ccd2Core3 = (int)CCD2Core3,
+                    ccd2Core4 = (int)CCD2Core4,
+                    ccd2Core5 = (int)CCD2Core5,
+                    ccd2Core6 = (int)CCD2Core6,
+                    ccd2Core7 = (int)CCD2Core7,
+                    ccd2Core8 = (int)CCD2Core8,
+                    ccd2Core9 = (int)CCD2Core9,
+                    ccd2Core10 = (int)CCD2Core10,
+                    ccd2Core11 = (int)CCD2Core11,
+                    ccd2Core12 = (int)CCD2Core12,
 
-                            ccd1Core1 = (int)CCD1Core1,
-                            ccd1Core2 = (int)CCD1Core2,
-                            ccd1Core3 = (int)CCD1Core3,
-                            ccd1Core4 = (int)CCD1Core4,
-                            ccd1Core5 = (int)CCD1Core5,
-                            ccd1Core6 = (int)CCD1Core6,
-                            ccd1Core7 = (int)CCD1Core7,
-                            ccd1Core8 = (int)CCD1Core8,
-                            ccd1Core9 = (int)CCD1Core9,
-                            ccd1Core10 = (int)CCD1Core10,
-                            ccd1Core11 = (int)CCD1Core11,
-                            ccd1Core12 = (int)CCD1Core12,
+                    isApuTemp = (bool)IsAPUTempEnabled,
+                    isApuSkinTemp = (bool)IsAPUSkinTempEnabled,
+                    isApuSTAPMPow = (bool)IsSTAPMPowEnabled,
+                    isApuSlowPow = (bool)IsSlowPowEnabled,
+                    isApuSlowTime = (bool)IsSlowTimeEnabled,
+                    isApuFastPow = (bool)IsFastPowEnabled,
+                    isApuSTAPMTime = (bool)IsFastTimeEnabled,
 
-                            ccd2Core1 = (int)CCD2Core1,
-                            ccd2Core2 = (int)CCD2Core2,
-                            ccd2Core3 = (int)CCD2Core3,
-                            ccd2Core4 = (int)CCD2Core4,
-                            ccd2Core5 = (int)CCD2Core5,
-                            ccd2Core6 = (int)CCD2Core6,
-                            ccd2Core7 = (int)CCD2Core7,
-                            ccd2Core8 = (int)CCD2Core8,
-                            ccd2Core9 = (int)CCD2Core9,
-                            ccd2Core10 = (int)CCD2Core10,
-                            ccd2Core11 = (int)CCD2Core11,
-                            ccd2Core12 = (int)CCD2Core12,
+                    isApuCpuTdc = (bool)IsCpuVrmTdcEnabled,
+                    isApuCpuEdc = (bool)IsCpuVrmEdcEnabled,
+                    isApuSocTdc = (bool)IsSocVrmTdcEnabled,
+                    isApuSocEdc = (bool)IsSocVrmEdcEnabled,
+                    isApuGfxTdc = (bool)IsGfxVrmTdcEnabled,
+                    isApuGfxEdc = (bool)IsGfxVrmEdcEnabled,
 
-                            IsCCD1Core1 = (bool)IsCCD1Core1Enabled,
-                            IsCCD1Core2 = (bool)IsCCD1Core2Enabled,
-                            IsCCD1Core3 = (bool)IsCCD1Core3Enabled,
-                            IsCCD1Core4 = (bool)IsCCD1Core4Enabled,
-                            IsCCD1Core5 = (bool)IsCCD1Core5Enabled,
-                            IsCCD1Core6 = (bool)IsCCD1Core6Enabled,
-                            IsCCD1Core7 = (bool)IsCCD1Core7Enabled,
-                            IsCCD1Core8 = (bool)IsCCD1Core8Enabled,
-                            IsCCD1Core9 = (bool)IsCCD1Core9Enabled,
-                            IsCCD1Core10 = (bool)IsCCD1Core10Enabled,
-                            IsCCD1Core11 = (bool)IsCCD1Core11Enabled,
-                            IsCCD1Core12 = (bool)IsCCD1Core12Enabled,
+                    isApuGfxClk = (bool)IsAPUiGPUClkEnabled,
 
-                            IsCCD2Core1 = (bool)IsCCD2Core1Enabled,
-                            IsCCD2Core2 = (bool)IsCCD2Core2Enabled,
-                            IsCCD2Core3 = (bool)IsCCD2Core3Enabled,
-                            IsCCD2Core4 = (bool)IsCCD2Core4Enabled,
-                            IsCCD2Core5 = (bool)IsCCD2Core5Enabled,
-                            IsCCD2Core6 = (bool)IsCCD2Core6Enabled,
-                            IsCCD2Core7 = (bool)IsCCD2Core7Enabled,
-                            IsCCD2Core8 = (bool)IsCCD2Core8Enabled,
-                            IsCCD2Core9 = (bool)IsCCD2Core9Enabled,
-                            IsCCD2Core10 = (bool)IsCCD2Core10Enabled,
-                            IsCCD2Core11 = (bool)IsCCD2Core11Enabled,
-                            IsCCD2Core12 = (bool)IsCCD2Core12Enabled,
+                    isPboScalar = (bool)IsPBOScalerEnabled,
+                    isCoAllCore = (bool)IsAllCOEnabled,
 
-                            IsAmdOC = (bool)IsAmdOCEnabled,
-                            amdClock = (int)AmdCpuClk,
-                            amdVID = (int)AmdVID,
+                    IsCCD1Core1 = (bool)IsCCD1Core1Enabled,
+                    IsCCD1Core2 = (bool)IsCCD1Core2Enabled,
+                    IsCCD1Core3 = (bool)IsCCD1Core3Enabled,
+                    IsCCD1Core4 = (bool)IsCCD1Core4Enabled,
+                    IsCCD1Core5 = (bool)IsCCD1Core5Enabled,
+                    IsCCD1Core6 = (bool)IsCCD1Core6Enabled,
+                    IsCCD1Core7 = (bool)IsCCD1Core7Enabled,
+                    IsCCD1Core8 = (bool)IsCCD1Core8Enabled,
+                    IsCCD1Core9 = (bool)IsCCD1Core9Enabled,
+                    IsCCD1Core10 = (bool)IsCCD1Core10Enabled,
+                    IsCCD1Core11 = (bool)IsCCD1Core11Enabled,
+                    IsCCD1Core12 = (bool)IsCCD1Core12Enabled,
 
-                            asusGPUUlti = (bool)IsASUSUltiEnabled,
-                            asusiGPU = (bool)IsASUSEcoEnabled,
-                            asusPowerProfile = (int)AsusPowerIndex,
+                    IsCCD2Core1 = (bool)IsCCD2Core1Enabled,
+                    IsCCD2Core2 = (bool)IsCCD2Core2Enabled,
+                    IsCCD2Core3 = (bool)IsCCD2Core3Enabled,
+                    IsCCD2Core4 = (bool)IsCCD2Core4Enabled,
+                    IsCCD2Core5 = (bool)IsCCD2Core5Enabled,
+                    IsCCD2Core6 = (bool)IsCCD2Core6Enabled,
+                    IsCCD2Core7 = (bool)IsCCD2Core7Enabled,
+                    IsCCD2Core8 = (bool)IsCCD2Core8Enabled,
+                    IsCCD2Core9 = (bool)IsCCD2Core9Enabled,
+                    IsCCD2Core10 = (bool)IsCCD2Core10Enabled,
+                    IsCCD2Core11 = (bool)IsCCD2Core11Enabled,
+                    IsCCD2Core12 = (bool)IsCCD2Core12Enabled,
 
-                            displayHz = (int)RefreshRateIndex,
+                    IsAmdOC = (bool)IsAmdOCEnabled,
+                    amdClock = (int)AmdCpuClk,
+                    amdVID = (int)AmdVID,
 
-                            isMag = (bool)IsUXTUSREnabled,
-                            isVsync = (bool)IsVSyncEnabled,
-                            isRecap = (bool)IsAutoCapEnabled,
-                            Sharpness = (int)Sharp,
-                            ResScaleIndex = (int)ResScaleIndex,
+                    softMiniGPUClk = (int)SoftMiniGPUClk,
+                    softMinCPUClk = (int)SoftMinCPUClk,
+                    softMinFabClk = (int)SoftMinFabClk,
+                    softMinDataClk = (int)SoftMinDataClk,
+                    softMinSoCClk = (int)SoftMinSoCClk,
+                    softMinVCNClk = (int)SoftMinVCNClk,
 
-                            powerMode = (int)PowerModeIndex,
-                            windowsBoostMode = WindowsBoostModeIndex,
-                            isWindowsMinState = (bool)IsWindowsMinStateEnabled,
-                            windowsMinState = (int)WindowsMinState,
-                            isWindowsMaxState = (bool)IsWindowsMaxStateEnabled,
-                            windowsMaxState = (int)WindowsMaxState,
-                            isWindowsMaxFrequency = (bool)IsWindowsMaxFrequencyEnabled,
-                            windowsMaxFrequency = (int)WindowsMaxFrequency,
-                            isWindowsEpp = (bool)IsWindowsEppEnabled,
-                            windowsEpp = (int)WindowsEpp,
-                            isWindowsCoreParking = (bool)IsWindowsCoreParkingEnabled,
-                            windowsCoreParking = (int)WindowsCoreParking,
-                            isWindowsMaxUnparkedCores = (bool)IsWindowsMaxUnparkedCoresEnabled,
-                            windowsMaxUnparkedCores = (int)WindowsMaxUnparkedCores,
-                            ccdAffinity = (int)CcdAffinityIndex,
-                        };
-                        presetManager.SavePreset(PresetNameText, preset);
-                        if (!PowerPresetOptions.Contains(PresetNameText))
-                            PowerPresetOptions.Add(PresetNameText);
+                    softMaxiGPUClk = (int)SoftMaxiGPUClk,
+                    softMaxCPUClk = (int)SoftMaxCPUClk,
+                    softMaxFabClk = (int)SoftMaxFabClk,
+                    softMaxDataClk = (int)SoftMaxDataClk,
+                    softMaxSoCClk = (int)SoftMaxSoCClk,
+                    softMaxVCNClk = (int)SoftMaxVCNClk,
 
-                        SelectedPresetName = PresetNameText;
-                        Settings.Default.cstmPreset = PresetNameText;
-                        Settings.Default.Save();
-                        _interaction.Notify("Preset Saved", $"Your preset {PresetNameText} has been saved successfully!");
-                    }
-                }
+                    isSoftMiniGPUClk = (bool)IsSoftMiniGPUClkEnabled,
+                    isSoftMinCPUClk = (bool)IsSoftMinCPUClkEnabled,
+                    isSoftMinFabClk = (bool)IsSoftMinFabClkEnabled,
+                    isSoftMinDataClk = (bool)IsSoftMinDataClkEnabled,
+                    isSoftMinSoCClk = (bool)IsSoftMinSoCClkEnabled,
+                    isSoftMinVCNClk = (bool)IsSoftMinVCNClkEnabled,
 
-                if (Family.TYPE == Family.ProcessorType.Intel)
+                    isSoftMaxiGPUClk = (bool)IsSoftMaxiGPUClkEnabled,
+                    isSoftMaxCPUClk = (bool)IsSoftMaxCPUClkEnabled,
+                    isSoftMaxFabClk = (bool)IsSoftMaxFabClkEnabled,
+                    isSoftMaxDataClk = (bool)IsSoftMaxDataClkEnabled,
+                    isSoftMaxSoCClk = (bool)IsSoftMaxSoCClkEnabled,
+                    isSoftMaxVCNClk = (bool)IsSoftMaxVCNClkEnabled,
+                },
+                Family.ProcessorType.Amd_Desktop_Cpu => new Preset
                 {
-                    if (PresetNameText != "" && PresetNameText != null)
-                    {
-                        // Save a preset
-                        Preset preset = new Preset
-                        {
-                            IntelPL1 = (int)IntelPL1,
-                            IntelPL2 = (int)IntelPL2,
-                            IntelVoltCPU = (int)IntelCoreUV,
-                            IntelVoltGPU = (int)IntelGfxUV,
-                            IntelVoltCache = (int)IntelCacheUV,
-                            IntelVoltSA = (int)IntelSAUV,
-                            IntelBalCPU = (int)IntelCpuBal,
-                            IntelBalGPU = (int)IntelGpuBal,
+                    dtCpuTemp = (int)CPUTemp,
+                    dtCpuPPT = (int)PPT,
+                    dtCpuTDC = (int)TDC,
+                    dtCpuEDC = (int)EDC,
+                    pboScalar = (int)PBOScaler,
+                    coAllCore = (int)AllCO,
 
-                            isApuGfxClk = (bool)IsAPUiGPUClkEnabled,
-                            apuGfxClk = (int)APUiGPUClk,
+                    boostProfile = (int)BoostIndex,
 
-                            rsr = (int)RSR,
-                            boost = (int)Boost,
-                            imageSharp = (int)ImageSharp,
-                            isRadeonGraphics = (bool)IsRadeonGraphEnabled,
-                            isRSR = (bool)IsRSREnabled,
-                            isBoost = (bool)IsBoostEnabled,
-                            isAntiLag = (bool)IsAntiLagEnabled,
-                            isImageSharp = (bool)IsImageSharpEnabled,
-                            isSync = (bool)IsSyncEnabled,
+                    isDtCpuTemp = (bool)IsCPUTempEnabled,
+                    isDtCpuPPT = (bool)IsPPTEnabled,
+                    isDtCpuTDC = (bool)IsTDCEnabled,
+                    isDtCpuEDC = (bool)IsEDCEnabled,
+                    isPboScalar = (bool)IsPBOScalerEnabled,
+                    isCoAllCore = (bool)IsAllCOEnabled,
 
-                            commandValue = getCommandValues(),
+                    coGfx = (int)GfxCO,
+                    isCoGfx = (bool)IsGfxCOEnabled,
 
-                            isIntelPL1 = (bool)IsIntelPL1Enabled,
-                            isIntelPL2 = (bool)IsIntelPL2Enabled,
-                            IsIntelVolt = (bool)IsIntelUVEnabled,
-                            IntelAdvancedSettings = new Dictionary<string, string>(IntelAdvancedSettings),
+                    ccd1Core1 = (int)CCD1Core1,
+                    ccd1Core2 = (int)CCD1Core2,
+                    ccd1Core3 = (int)CCD1Core3,
+                    ccd1Core4 = (int)CCD1Core4,
+                    ccd1Core5 = (int)CCD1Core5,
+                    ccd1Core6 = (int)CCD1Core6,
+                    ccd1Core7 = (int)CCD1Core7,
+                    ccd1Core8 = (int)CCD1Core8,
+                    ccd1Core9 = (int)CCD1Core9,
+                    ccd1Core10 = (int)CCD1Core10,
+                    ccd1Core11 = (int)CCD1Core11,
+                    ccd1Core12 = (int)CCD1Core12,
 
-                            isNVIDIA = (bool)IsNVEnabled,
-                            nvMaxCoreClk = (int)NVMaxCore,
-                            nvCoreClk = (int)NVCore,
-                            nvMemClk = (int)NVMem,
-                            nvPower = (int)NVPower,
+                    ccd2Core1 = (int)CCD2Core1,
+                    ccd2Core2 = (int)CCD2Core2,
+                    ccd2Core3 = (int)CCD2Core3,
+                    ccd2Core4 = (int)CCD2Core4,
+                    ccd2Core5 = (int)CCD2Core5,
+                    ccd2Core6 = (int)CCD2Core6,
+                    ccd2Core7 = (int)CCD2Core7,
+                    ccd2Core8 = (int)CCD2Core8,
+                    ccd2Core9 = (int)CCD2Core9,
+                    ccd2Core10 = (int)CCD2Core10,
+                    ccd2Core11 = (int)CCD2Core11,
+                    ccd2Core12 = (int)CCD2Core12,
 
-                            asusGPUUlti = (bool)IsASUSUltiEnabled,
-                            asusiGPU = (bool)IsASUSEcoEnabled,
-                            asusPowerProfile = (int)AsusPowerIndex,
+                    IsCCD1Core1 = (bool)IsCCD1Core1Enabled,
+                    IsCCD1Core2 = (bool)IsCCD1Core2Enabled,
+                    IsCCD1Core3 = (bool)IsCCD1Core3Enabled,
+                    IsCCD1Core4 = (bool)IsCCD1Core4Enabled,
+                    IsCCD1Core5 = (bool)IsCCD1Core5Enabled,
+                    IsCCD1Core6 = (bool)IsCCD1Core6Enabled,
+                    IsCCD1Core7 = (bool)IsCCD1Core7Enabled,
+                    IsCCD1Core8 = (bool)IsCCD1Core8Enabled,
+                    IsCCD1Core9 = (bool)IsCCD1Core9Enabled,
+                    IsCCD1Core10 = (bool)IsCCD1Core10Enabled,
+                    IsCCD1Core11 = (bool)IsCCD1Core11Enabled,
+                    IsCCD1Core12 = (bool)IsCCD1Core12Enabled,
 
-                            displayHz = (int)RefreshRateIndex,
+                    IsCCD2Core1 = (bool)IsCCD2Core1Enabled,
+                    IsCCD2Core2 = (bool)IsCCD2Core2Enabled,
+                    IsCCD2Core3 = (bool)IsCCD2Core3Enabled,
+                    IsCCD2Core4 = (bool)IsCCD2Core4Enabled,
+                    IsCCD2Core5 = (bool)IsCCD2Core5Enabled,
+                    IsCCD2Core6 = (bool)IsCCD2Core6Enabled,
+                    IsCCD2Core7 = (bool)IsCCD2Core7Enabled,
+                    IsCCD2Core8 = (bool)IsCCD2Core8Enabled,
+                    IsCCD2Core9 = (bool)IsCCD2Core9Enabled,
+                    IsCCD2Core10 = (bool)IsCCD2Core10Enabled,
+                    IsCCD2Core11 = (bool)IsCCD2Core11Enabled,
+                    IsCCD2Core12 = (bool)IsCCD2Core12Enabled,
 
-                            isMag = (bool)IsUXTUSREnabled,
-                            isVsync = (bool)IsVSyncEnabled,
-                            isRecap = (bool)IsAutoCapEnabled,
-                            Sharpness = (int)Sharp,
-                            ResScaleIndex = (int)ResScaleIndex,
+                    IsAmdOC = (bool)IsAmdOCEnabled,
+                    amdClock = (int)AmdCpuClk,
+                    amdVID = (int)AmdVID,
+                },
+                Family.ProcessorType.Intel => new Preset
+                {
+                    IntelPL1 = (int)IntelPL1,
+                    IntelPL2 = (int)IntelPL2,
+                    IntelVoltCPU = (int)IntelCoreUV,
+                    IntelVoltGPU = (int)IntelGfxUV,
+                    IntelVoltCache = (int)IntelCacheUV,
+                    IntelVoltSA = (int)IntelSAUV,
+                    IntelBalCPU = (int)IntelCpuBal,
+                    IntelBalGPU = (int)IntelGpuBal,
 
-                            powerMode = (int)PowerModeIndex,
-                            windowsBoostMode = WindowsBoostModeIndex,
-                            isWindowsMinState = (bool)IsWindowsMinStateEnabled,
-                            windowsMinState = (int)WindowsMinState,
-                            isWindowsMaxState = (bool)IsWindowsMaxStateEnabled,
-                            windowsMaxState = (int)WindowsMaxState,
-                            isWindowsMaxFrequency = (bool)IsWindowsMaxFrequencyEnabled,
-                            windowsMaxFrequency = (int)WindowsMaxFrequency,
-                            isWindowsEpp = (bool)IsWindowsEppEnabled,
-                            windowsEpp = (int)WindowsEpp,
-                            isWindowsCoreParking = (bool)IsWindowsCoreParkingEnabled,
-                            windowsCoreParking = (int)WindowsCoreParking,
-                            isWindowsMaxUnparkedCores = (bool)IsWindowsMaxUnparkedCoresEnabled,
-                            windowsMaxUnparkedCores = (int)WindowsMaxUnparkedCores,
-                            ccdAffinity = (int)CcdAffinityIndex,
+                    isApuGfxClk = (bool)IsAPUiGPUClkEnabled,
+                    apuGfxClk = (int)APUiGPUClk,
 
-                            isIntelClockRatio = (bool)IsIntelRatioCoreEnabled,
-                            intelClockRatioC1 = (int)IntelRatioC1,
-                            intelClockRatioC2 = (int)IntelRatioC2,
-                            intelClockRatioC3 = (int)IntelRatioC3,
-                            intelClockRatioC4 = (int)IntelRatioC4,
-                            intelClockRatioC5 = (int)IntelRatioC5,
-                            intelClockRatioC6 = (int)IntelRatioC6,
-                            intelClockRatioC7 = (int)IntelRatioC7,
-                            intelClockRatioC8 = (int)IntelRatioC8,
-                        };
-                        presetManager.SavePreset(PresetNameText, preset);
-                        if (!PowerPresetOptions.Contains(PresetNameText))
-                            PowerPresetOptions.Add(PresetNameText);
+                    isIntelPL1 = (bool)IsIntelPL1Enabled,
+                    isIntelPL2 = (bool)IsIntelPL2Enabled,
+                    IsIntelVolt = (bool)IsIntelUVEnabled,
+                    IntelAdvancedSettings = new Dictionary<string, string>(IntelAdvancedSettings),
 
-                        SelectedPresetName = PresetNameText;
-                        Settings.Default.cstmPreset = PresetNameText;
-                        Settings.Default.Save();
-                        _interaction.Notify("Preset Saved", $"Your preset {PresetNameText} has been saved successfully!");
-                    }
-                }
-            }
+                    isIntelClockRatio = (bool)IsIntelRatioCoreEnabled,
+                    intelClockRatioC1 = (int)IntelRatioC1,
+                    intelClockRatioC2 = (int)IntelRatioC2,
+                    intelClockRatioC3 = (int)IntelRatioC3,
+                    intelClockRatioC4 = (int)IntelRatioC4,
+                    intelClockRatioC5 = (int)IntelRatioC5,
+                    intelClockRatioC6 = (int)IntelRatioC6,
+                    intelClockRatioC7 = (int)IntelRatioC7,
+                    intelClockRatioC8 = (int)IntelRatioC8,
+                },
+                _ => null
+            };
+            if (preset == null) return false;
+            preset.rsr = (int)RSR;
+            preset.boost = (int)Boost;
+            preset.imageSharp = (int)ImageSharp;
+            preset.isRadeonGraphics = IsRadeonGraphEnabled;
+            preset.isRSR = IsRSREnabled;
+            preset.isBoost = IsBoostEnabled;
+            preset.isAntiLag = IsAntiLagEnabled;
+            preset.isImageSharp = IsImageSharpEnabled;
+            preset.isSync = IsSyncEnabled;
+            preset.commandValue = getCommandValues();
+            preset.isNVIDIA = IsNVEnabled;
+            preset.nvMaxCoreClk = (int)NVMaxCore;
+            preset.nvCoreClk = (int)NVCore;
+            preset.nvMemClk = (int)NVMem;
+            preset.nvPower = (int)NVPower;
+            preset.asusGPUUlti = IsASUSUltiEnabled;
+            preset.asusiGPU = IsASUSEcoEnabled;
+            preset.asusPowerProfile = (int)AsusPowerIndex;
+            preset.displayHz = (int)RefreshRateIndex;
+            preset.SuperResolution = SuperResolution with { };
+            preset.SuperResolutionEnabled = IsUXTUSREnabled;
+            preset.isVsync = IsVSyncEnabled;
+            preset.isRecap = IsAutoCapEnabled;
+            preset.Sharpness = (int)Sharp;
+            preset.ResScaleIndex = (int)ResScaleIndex;
+            preset.powerMode = (int)PowerModeIndex;
+            preset.windowsBoostMode = WindowsBoostModeIndex;
+            preset.isWindowsMinState = IsWindowsMinStateEnabled;
+            preset.windowsMinState = (int)WindowsMinState;
+            preset.isWindowsMaxState = IsWindowsMaxStateEnabled;
+            preset.windowsMaxState = (int)WindowsMaxState;
+            preset.isWindowsMaxFrequency = IsWindowsMaxFrequencyEnabled;
+            preset.windowsMaxFrequency = (int)WindowsMaxFrequency;
+            preset.isWindowsEpp = IsWindowsEppEnabled;
+            preset.windowsEpp = (int)WindowsEpp;
+            preset.isWindowsCoreParking = IsWindowsCoreParkingEnabled;
+            preset.windowsCoreParking = (int)WindowsCoreParking;
+            preset.isWindowsMaxUnparkedCores = IsWindowsMaxUnparkedCoresEnabled;
+            preset.windowsMaxUnparkedCores = (int)WindowsMaxUnparkedCores;
+            if (Family.IsZen) preset.ccdAffinity = CcdAffinityIndex;
+            presetManager.SavePreset(name, preset);
+            if (!PowerPresetOptions.Contains(name)) PowerPresetOptions.Add(name);
+            SelectedPresetName = name;
+            Settings.Default.cstmPreset = name;
+            Settings.Default.Save();
+            return true;
         }
 
         [RelayCommand]
         private void DeletePreset()
         {
+            var name = SelectedPresetName;
+            if (string.IsNullOrWhiteSpace(name)) return;
             try
             {
-                if (Family.TYPE == Family.ProcessorType.Amd_Apu)
-                {
-                    if (SelectedPresetName != "" && SelectedPresetName != null)
-                    {
-                        string deletePresetName = SelectedPresetName;
-                        presetManager.DeletePreset(deletePresetName);
-                        PowerPresetOptions.Remove(deletePresetName);
-
-                        updateValues("");
-                        _interaction.Notify("Preset Deleted", $"Your preset {deletePresetName} has been deleted successfully!");
-                    }
-                }
-
-                if (Family.TYPE == Family.ProcessorType.Amd_Desktop_Cpu)
-                {
-                    if (SelectedPresetName != "" && SelectedPresetName != null)
-                    {
-                        string deletePresetName = SelectedPresetName;
-                        presetManager.DeletePreset(deletePresetName);
-
-                        // Get the names of all the stored presets
-                        IEnumerable<string> presetNames = presetManager.GetPresetNames();
-                        PowerPresetOptions.Remove(deletePresetName);
-
-                        updateValues("");
-                        _interaction.Notify("Preset Deleted", $"Your preset {deletePresetName} has been deleted successfully!");
-                    }
-                }
-
-                if (Family.TYPE == Family.ProcessorType.Intel)
-                {
-                    if (SelectedPresetName != "" && SelectedPresetName != null)
-                    {
-                        string deletePresetName = SelectedPresetName;
-                        presetManager.DeletePreset(deletePresetName);
-                        PowerPresetOptions.Remove(deletePresetName);
-
-                        updateValues("");
-                        _interaction.Notify("Preset Deleted", $"Your preset {deletePresetName} has been deleted successfully!");
-                    }
-                }
+                presetManager.DeletePreset(name);
+                PowerPresetOptions.Remove(name);
+                updateValues("");
+                _interaction.Notify("Preset Deleted", LocalizationService.Format("Your preset {0} has been deleted successfully!", name));
             }
             catch (Exception ex)
             {
@@ -1622,33 +1528,45 @@ public partial class CustomPresetsViewModel : PageViewModel, ICustomPresetComman
         private void ReloadPresetList(string? selection = null)
         {
             var selectedPreset = selection ?? GetSelectedPresetName() ?? Settings.Default.cstmPreset;
-            presetManager = new PresetManager(Settings.Default.Path + GetPresetFileName());
-            var presetNames = presetManager.GetPresetNames()
-                .Where(name => !string.IsNullOrWhiteSpace(name))
+            SyncSavedPresets();
+            SelectedPresetName = PowerPresetOptions.Contains(selectedPreset) ? selectedPreset : string.Empty;
+        }
+
+        internal void SyncSavedPresets()
+        {
+            if (isUpdatingPresetValues) return;
+            presetManager = new PresetManager(GetPresetPath());
+            var names = presetManager.GetPresetNames()
+                .Where(name => !string.IsNullOrWhiteSpace(name) && presetManager.GetPreset(name) != null)
                 .OrderBy(name => name, StringComparer.CurrentCultureIgnoreCase)
                 .ToArray();
-
-            PowerPresetOptions.Clear();
-            foreach (var presetName in presetNames)
+            var selected = SelectedPresetName;
+            isUpdatingPresetValues = true;
+            try
             {
-                PowerPresetOptions.Add(presetName);
+                if (!PowerPresetOptions.SequenceEqual(names)) PowerPresetOptions = new(names);
+                SelectedPresetName = names.Contains(selected) ? selected : string.Empty;
             }
-
-            SelectedPresetName = selectedPreset ?? string.Empty;
+            finally
+            {
+                isUpdatingPresetValues = false;
+            }
         }
+
+        internal bool SelectSavedPreset(string name) =>
+            (name.Length == 0 || (!name.Contains("PM -") && PowerPresetOptions.Contains(name))) && TryLoadPreset(name);
 
         private void ReloadPresetValues(string? presetName)
         {
-            presetManager = new PresetManager(Settings.Default.Path + GetPresetFileName());
+            presetManager = new PresetManager(GetPresetPath());
             updateValues(presetName);
         }
 
-        public void updateValues(string? preset)
+        public void updateValues(string? preset) => TryLoadPreset(preset);
+
+        private bool TryLoadPreset(string? preset)
         {
-            if (isUpdatingPresetValues)
-            {
-                return;
-            }
+            if (isUpdatingPresetValues) return false;
 
             isUpdatingPresetValues = true;
             var presetName = preset ?? string.Empty;
@@ -1658,12 +1576,33 @@ public partial class CustomPresetsViewModel : PageViewModel, ICustomPresetComman
                 Settings.Default.cstmPreset = presetName;
                 Settings.Default.Save();
 
-                if (Family.TYPE == Family.ProcessorType.Amd_Apu)
+                var defaults = Family.IsPreZen ? DefaultAPUPreset : Family.TYPE switch
                 {
-                    // Get the "myPreset" preset
-                    Preset myPreset = string.IsNullOrWhiteSpace(presetName) ? DefaultAPUPreset : presetManager.GetPreset(presetName) ?? DefaultAPUPreset;
-
-                    // Read the values from the preset
+                    Family.ProcessorType.Intel => DefaultIntelPreset,
+                    Family.ProcessorType.Amd_Desktop_Cpu => DefaultAMDDtCPUPreset,
+                    _ => DefaultAPUPreset
+                };
+                var myPreset = string.IsNullOrWhiteSpace(presetName) ? defaults : presetManager.GetPreset(presetName) ?? defaults;
+                if (Family.IsSmu8)
+                {
+                    APUTemp = Math.Clamp(myPreset.apuTemp, 10, Smu8Commands.MaximumTemperature);
+                    STAPMPow = Math.Clamp(myPreset.apuSTAPMPow, 5, Smu8Commands.MaximumPower);
+                    FastTime = Math.Clamp(myPreset.apuSTAPMTime, 0, Smu8Commands.MaximumTime);
+                    FastPow = Math.Clamp(myPreset.apuFastPow, 5, Smu8Commands.MaximumPower);
+                    SlowPow = Math.Clamp(myPreset.apuSlowPow, 5, Smu8Commands.MaximumPower);
+                    AllCO = Math.Clamp(myPreset.coAllCore, -50, 0);
+                    GfxCO = Math.Clamp(myPreset.coGfx, -50, 0);
+                    BoostIndex = Math.Clamp(myPreset.boostProfile, 0, 2);
+                    IsAPUTempEnabled = myPreset.isApuTemp;
+                    IsSTAPMPowEnabled = myPreset.isApuSTAPMPow;
+                    IsFastTimeEnabled = IsSTAPMPowEnabled && myPreset.isApuSTAPMTime;
+                    IsFastPowEnabled = myPreset.isApuFastPow;
+                    IsSlowPowEnabled = myPreset.isApuSlowPow;
+                    IsAllCOEnabled = myPreset.isCoAllCore;
+                    IsGfxCOEnabled = myPreset.isCoGfx;
+                }
+                else if (Family.IsZen && Family.TYPE == Family.ProcessorType.Amd_Apu)
+                {
                     APUSkinTemp = myPreset.apuSkinTemp;
                     APUTemp = myPreset.apuTemp;
                     STAPMPow = myPreset.apuSTAPMPow;
@@ -1705,16 +1644,6 @@ public partial class CustomPresetsViewModel : PageViewModel, ICustomPresetComman
                     IsPBOScalerEnabled = myPreset.isPboScalar;
                     IsAllCOEnabled = myPreset.isCoAllCore;
                     IsGfxCOEnabled = myPreset.isCoGfx;
-
-                    IsRadeonGraphEnabled = myPreset.isRadeonGraphics;
-                    IsAntiLagEnabled = myPreset.isAntiLag;
-                    IsRSREnabled = myPreset.isRSR;
-                    IsBoostEnabled = myPreset.isBoost;
-                    IsImageSharpEnabled = myPreset.isImageSharp;
-                    IsSyncEnabled = myPreset.isSync;
-                    RSR = myPreset.rsr;
-                    Boost = myPreset.boost;
-                    ImageSharp = myPreset.imageSharp;
 
                     CCD1Core1 = myPreset.ccd1Core1;
                     CCD1Core2 = myPreset.ccd1Core2;
@@ -1770,12 +1699,6 @@ public partial class CustomPresetsViewModel : PageViewModel, ICustomPresetComman
 
                     BoostIndex = myPreset.boostProfile;
 
-                    IsNVEnabled = myPreset.isNVIDIA;
-                    NVMaxCore = myPreset.nvMaxCoreClk;
-                    NVCore = myPreset.nvCoreClk;
-                    NVMem = myPreset.nvMemClk;
-                    if(myPreset.nvPower > 0) NVPower = myPreset.nvPower;
-
                     IsAmdOCEnabled = AmdCpuTuneVisibility == Visibility.Visible && myPreset.IsAmdOC;
                     AmdCpuClk = myPreset.amdClock;
                     AmdVID = myPreset.amdVID;
@@ -1785,62 +1708,36 @@ public partial class CustomPresetsViewModel : PageViewModel, ICustomPresetComman
                     SoftMinFabClk = myPreset.softMinFabClk;
                     SoftMinSoCClk = myPreset.softMinSoCClk;
                     SoftMinDataClk = myPreset.softMinDataClk;
+                    SoftMinVCNClk = myPreset.softMinVCNClk;
 
                     SoftMaxiGPUClk = myPreset.softMaxiGPUClk;
                     SoftMaxCPUClk = myPreset.softMaxCPUClk;
                     SoftMaxFabClk = myPreset.softMaxFabClk;
                     SoftMaxSoCClk = myPreset.softMaxSoCClk;
                     SoftMaxDataClk = myPreset.softMaxDataClk;
+                    SoftMaxVCNClk = myPreset.softMaxVCNClk;
 
                     IsSoftMiniGPUClkEnabled = myPreset.isSoftMiniGPUClk;
                     IsSoftMinCPUClkEnabled = myPreset.isSoftMinCPUClk;
                     IsSoftMinFabClkEnabled = myPreset.isSoftMinFabClk;
                     IsSoftMinSoCClkEnabled = myPreset.isSoftMinSoCClk;
                     IsSoftMinDataClkEnabled = myPreset.isSoftMinDataClk;
+                    IsSoftMinVCNClkEnabled = myPreset.isSoftMinVCNClk;
 
                     IsSoftMaxiGPUClkEnabled = myPreset.isSoftMaxiGPUClk;
                     IsSoftMaxCPUClkEnabled = myPreset.isSoftMaxCPUClk;
                     IsSoftMaxFabClkEnabled = myPreset.isSoftMaxFabClk;
                     IsSoftMaxSoCClkEnabled = myPreset.isSoftMaxSoCClk;
                     IsSoftMaxDataClkEnabled = myPreset.isSoftMaxDataClk;
-
-                    IsASUSUltiEnabled = myPreset.asusGPUUlti;
-                    IsASUSEcoEnabled = myPreset.asusiGPU;
-                    AsusPowerIndex = myPreset.asusPowerProfile;
-
-                    if (myPreset.displayHz <= RefreshRateOptions.Count) RefreshRateIndex = myPreset.displayHz;
-
-                    PowerModeIndex = myPreset.powerMode;
-                    WindowsBoostModeIndex = myPreset.windowsBoostMode;
-                    IsWindowsMinStateEnabled = myPreset.isWindowsMinState;
-                    WindowsMinState = myPreset.windowsMinState;
-                    IsWindowsMaxStateEnabled = myPreset.isWindowsMaxState;
-                    WindowsMaxState = myPreset.windowsMaxState;
-                    IsWindowsMaxFrequencyEnabled = myPreset.isWindowsMaxFrequency;
-                    WindowsMaxFrequency = myPreset.windowsMaxFrequency;
-                    IsWindowsEppEnabled = myPreset.isWindowsEpp;
-                    WindowsEpp = myPreset.windowsEpp;
-                    IsWindowsCoreParkingEnabled = myPreset.isWindowsCoreParking;
-                    WindowsCoreParking = myPreset.windowsCoreParking;
-                    IsWindowsMaxUnparkedCoresEnabled = myPreset.isWindowsMaxUnparkedCores;
-                    WindowsMaxUnparkedCores = myPreset.windowsMaxUnparkedCores;
-                    CcdAffinityIndex = myPreset.ccdAffinity;
-
-                    IsUXTUSREnabled = myPreset.isMag;
-                    IsVSyncEnabled = myPreset.isVsync;
-                    IsAutoCapEnabled = myPreset.isRecap;
-                    Sharp = myPreset.Sharpness;
-                    ResScaleIndex = myPreset.ResScaleIndex;
-                } else if (Family.TYPE == Family.ProcessorType.Amd_Desktop_Cpu)
+                    IsSoftMaxVCNClkEnabled = myPreset.isSoftMaxVCNClk;
+                }
+                else if (Family.IsZen && Family.TYPE == Family.ProcessorType.Amd_Desktop_Cpu)
                 {
-                    // Get the "myPreset" preset
-                    Preset myPreset = string.IsNullOrWhiteSpace(presetName) ? DefaultAMDDtCPUPreset : presetManager.GetPreset(presetName) ?? DefaultAMDDtCPUPreset;
-
-                    // Read the values from the preset
                     CPUTemp = myPreset.dtCpuTemp;
                     PPT = myPreset.dtCpuPPT;
                     TDC = myPreset.dtCpuTDC;
                     EDC = myPreset.dtCpuEDC;
+                    BoostIndex = myPreset.boostProfile;
 
                     IsCPUTempEnabled = myPreset.isDtCpuTemp;
                     IsPPTEnabled = myPreset.isDtCpuPPT;
@@ -1854,16 +1751,6 @@ public partial class CustomPresetsViewModel : PageViewModel, ICustomPresetComman
                     IsPBOScalerEnabled = myPreset.isPboScalar;
                     IsAllCOEnabled = myPreset.isCoAllCore;
                     IsGfxCOEnabled = myPreset.isCoGfx;
-
-                    IsRadeonGraphEnabled = myPreset.isRadeonGraphics;
-                    IsAntiLagEnabled = myPreset.isAntiLag;
-                    IsRSREnabled = myPreset.isRSR;
-                    IsBoostEnabled = myPreset.isBoost;
-                    IsImageSharpEnabled = myPreset.isImageSharp;
-                    IsSyncEnabled = myPreset.isSync;
-                    RSR = myPreset.rsr;
-                    Boost = myPreset.boost;
-                    ImageSharp = myPreset.imageSharp;
 
                     CCD1Core1 = myPreset.ccd1Core1;
                     CCD1Core2 = myPreset.ccd1Core2;
@@ -1917,49 +1804,12 @@ public partial class CustomPresetsViewModel : PageViewModel, ICustomPresetComman
                     IsCCD2Core11Enabled = myPreset.IsCCD2Core11;
                     IsCCD2Core12Enabled = myPreset.IsCCD2Core12;
 
-                    IsNVEnabled = myPreset.isNVIDIA;
-                    NVMaxCore = myPreset.nvMaxCoreClk;
-                    NVCore = myPreset.nvCoreClk;
-                    NVMem = myPreset.nvMemClk;
-                    if (myPreset.nvPower > 0) NVPower = myPreset.nvPower;
-
                     IsAmdOCEnabled = AmdCpuTuneVisibility == Visibility.Visible && myPreset.IsAmdOC;
                     AmdCpuClk = myPreset.amdClock;
                     AmdVID = myPreset.amdVID;
-
-                    IsASUSUltiEnabled = myPreset.asusGPUUlti;
-                    IsASUSEcoEnabled = myPreset.asusiGPU;
-                    AsusPowerIndex = myPreset.asusPowerProfile;
-
-                    if (myPreset.displayHz <= RefreshRateOptions.Count) RefreshRateIndex = myPreset.displayHz;
-
-                    PowerModeIndex = myPreset.powerMode;
-                    WindowsBoostModeIndex = myPreset.windowsBoostMode;
-                    IsWindowsMinStateEnabled = myPreset.isWindowsMinState;
-                    WindowsMinState = myPreset.windowsMinState;
-                    IsWindowsMaxStateEnabled = myPreset.isWindowsMaxState;
-                    WindowsMaxState = myPreset.windowsMaxState;
-                    IsWindowsMaxFrequencyEnabled = myPreset.isWindowsMaxFrequency;
-                    WindowsMaxFrequency = myPreset.windowsMaxFrequency;
-                    IsWindowsEppEnabled = myPreset.isWindowsEpp;
-                    WindowsEpp = myPreset.windowsEpp;
-                    IsWindowsCoreParkingEnabled = myPreset.isWindowsCoreParking;
-                    WindowsCoreParking = myPreset.windowsCoreParking;
-                    IsWindowsMaxUnparkedCoresEnabled = myPreset.isWindowsMaxUnparkedCores;
-                    WindowsMaxUnparkedCores = myPreset.windowsMaxUnparkedCores;
-                    CcdAffinityIndex = myPreset.ccdAffinity;
-
-                    IsUXTUSREnabled = myPreset.isMag;
-                    IsVSyncEnabled = myPreset.isVsync;
-                    IsAutoCapEnabled = myPreset.isRecap;
-                    Sharp = myPreset.Sharpness;
-                    ResScaleIndex = myPreset.ResScaleIndex;
-                } else if (Family.TYPE == Family.ProcessorType.Intel)
+                }
+                else if (Family.TYPE == Family.ProcessorType.Intel)
                 {
-                    // Get the "myPreset" preset
-                    Preset myPreset = string.IsNullOrWhiteSpace(presetName) ? DefaultIntelPreset : presetManager.GetPreset(presetName) ?? DefaultIntelPreset;
-
-                    // Read the values from the preset
                     IntelPL1 = myPreset.IntelPL1;
                     IntelPL2 = myPreset.IntelPL2;
 
@@ -1969,50 +1819,6 @@ public partial class CustomPresetsViewModel : PageViewModel, ICustomPresetComman
                     APUiGPUClk = myPreset.apuGfxClk;
 
                     IsAPUiGPUClkEnabled = myPreset.isApuGfxClk;
-
-                    IsRadeonGraphEnabled = myPreset.isRadeonGraphics;
-                    IsAntiLagEnabled = myPreset.isAntiLag;
-                    IsRSREnabled = myPreset.isRSR;
-                    IsBoostEnabled = myPreset.isBoost;
-                    IsImageSharpEnabled = myPreset.isImageSharp;
-                    IsSyncEnabled = myPreset.isSync;
-                    RSR = myPreset.rsr;
-                    Boost = myPreset.boost;
-                    ImageSharp = myPreset.imageSharp;
-
-                    IsNVEnabled = myPreset.isNVIDIA;
-                    NVMaxCore = myPreset.nvMaxCoreClk;
-                    NVCore = myPreset.nvCoreClk;
-                    NVMem = myPreset.nvMemClk;
-                    if (myPreset.nvPower > 0) NVPower = myPreset.nvPower;
-
-                    IsASUSUltiEnabled = myPreset.asusGPUUlti;
-                    IsASUSEcoEnabled = myPreset.asusiGPU;
-                    AsusPowerIndex = myPreset.asusPowerProfile;
-
-                    if (myPreset.displayHz <= RefreshRateOptions.Count) RefreshRateIndex = myPreset.displayHz;
-
-                    PowerModeIndex = myPreset.powerMode;
-                    WindowsBoostModeIndex = myPreset.windowsBoostMode;
-                    IsWindowsMinStateEnabled = myPreset.isWindowsMinState;
-                    WindowsMinState = myPreset.windowsMinState;
-                    IsWindowsMaxStateEnabled = myPreset.isWindowsMaxState;
-                    WindowsMaxState = myPreset.windowsMaxState;
-                    IsWindowsMaxFrequencyEnabled = myPreset.isWindowsMaxFrequency;
-                    WindowsMaxFrequency = myPreset.windowsMaxFrequency;
-                    IsWindowsEppEnabled = myPreset.isWindowsEpp;
-                    WindowsEpp = myPreset.windowsEpp;
-                    IsWindowsCoreParkingEnabled = myPreset.isWindowsCoreParking;
-                    WindowsCoreParking = myPreset.windowsCoreParking;
-                    IsWindowsMaxUnparkedCoresEnabled = myPreset.isWindowsMaxUnparkedCores;
-                    WindowsMaxUnparkedCores = myPreset.windowsMaxUnparkedCores;
-                    CcdAffinityIndex = myPreset.ccdAffinity;
-
-                    IsUXTUSREnabled = myPreset.isMag;
-                    IsVSyncEnabled = myPreset.isVsync;
-                    IsAutoCapEnabled = myPreset.isRecap;
-                    Sharp = myPreset.Sharpness;
-                    ResScaleIndex = myPreset.ResScaleIndex;
 
                     IsIntelUVEnabled = myPreset.IsIntelVolt;
                     IntelCoreUV = myPreset.IntelVoltCPU;
@@ -2043,10 +1849,51 @@ public partial class CustomPresetsViewModel : PageViewModel, ICustomPresetComman
                     IntelRatioC8 = ReferenceEquals(myPreset, DefaultIntelPreset) && clockRatio?.Length >= 8
                         ? clockRatio[7] : myPreset.intelClockRatioC8;
                 }
+                IsRadeonGraphEnabled = myPreset.isRadeonGraphics;
+                IsAntiLagEnabled = myPreset.isAntiLag;
+                IsRSREnabled = myPreset.isRSR;
+                IsBoostEnabled = myPreset.isBoost;
+                IsImageSharpEnabled = myPreset.isImageSharp;
+                IsSyncEnabled = myPreset.isSync;
+                RSR = myPreset.rsr;
+                Boost = myPreset.boost;
+                ImageSharp = myPreset.imageSharp;
+                IsNVEnabled = myPreset.isNVIDIA;
+                NVMaxCore = myPreset.nvMaxCoreClk;
+                NVCore = myPreset.nvCoreClk;
+                NVMem = myPreset.nvMemClk;
+                if (myPreset.nvPower > 0) NVPower = myPreset.nvPower;
+                IsASUSUltiEnabled = myPreset.asusGPUUlti;
+                IsASUSEcoEnabled = myPreset.asusiGPU;
+                AsusPowerIndex = myPreset.asusPowerProfile;
+                RefreshRateIndex = myPreset.displayHz > 0 && myPreset.displayHz < RefreshRateOptions.Count ? myPreset.displayHz : 0;
+                PowerModeIndex = myPreset.powerMode;
+                WindowsBoostModeIndex = myPreset.windowsBoostMode;
+                IsWindowsMinStateEnabled = myPreset.isWindowsMinState;
+                WindowsMinState = myPreset.windowsMinState;
+                IsWindowsMaxStateEnabled = myPreset.isWindowsMaxState;
+                WindowsMaxState = myPreset.windowsMaxState;
+                IsWindowsMaxFrequencyEnabled = myPreset.isWindowsMaxFrequency;
+                WindowsMaxFrequency = myPreset.windowsMaxFrequency;
+                IsWindowsEppEnabled = myPreset.isWindowsEpp;
+                WindowsEpp = myPreset.windowsEpp;
+                IsWindowsCoreParkingEnabled = myPreset.isWindowsCoreParking;
+                WindowsCoreParking = myPreset.windowsCoreParking;
+                IsWindowsMaxUnparkedCoresEnabled = myPreset.isWindowsMaxUnparkedCores;
+                WindowsMaxUnparkedCores = myPreset.windowsMaxUnparkedCores;
+                if (Family.IsZen) CcdAffinityIndex = myPreset.ccdAffinity;
+                SuperResolution = (myPreset.SuperResolution ?? new()) with { };
+                IsUXTUSREnabled = myPreset.SuperResolutionEnabled;
+                IsVSyncEnabled = myPreset.isVsync;
+                IsAutoCapEnabled = myPreset.isRecap;
+                Sharp = myPreset.Sharpness;
+                ResScaleIndex = myPreset.ResScaleIndex;
+                return true;
             }
             catch (Exception ex)
             {
                 DiagnosticLogger.LogError(ex, "Failed to update preset values");
+                return false;
             }
             finally
             {
@@ -2140,22 +1987,26 @@ public partial class CustomPresetsViewModel : PageViewModel, ICustomPresetComman
                 else if (eco > 0) IsASUSEcoEnabled = true;
                 else AsusEcoVisibility = Visibility.Collapsed;
 
-                if (performanceMode == (int)ASUSWmi.AsusMode.Silent) AsusPowerIndex = 1;
+                foreach (var defaults in new[] { DefaultAPUPreset, DefaultAMDDtCPUPreset, DefaultIntelPreset })
+                {
+                    defaults.asusGPUUlti = IsASUSUltiEnabled;
+                    defaults.asusiGPU = IsASUSEcoEnabled;
+                }
+
+                if (performanceMode < 0) AsusPowerVisibility = Visibility.Collapsed;
+                else if (performanceMode == (int)ASUSWmi.AsusMode.Silent) AsusPowerIndex = 1;
                 else if (performanceMode == (int)ASUSWmi.AsusMode.Balanced) AsusPowerIndex = 2;
                 else if (performanceMode == (int)ASUSWmi.AsusMode.Turbo) AsusPowerIndex = 3;
             }
 
             ReloadPresetValues(Settings.Default.cstmPreset);
         }
-        private static string GetPresetFileName() => Family.TYPE switch
+
+        private static string GetPresetPath() =>
+            System.IO.Path.Combine(Settings.Default.Path, PresetCatalogService.CustomPresetFileName);
+        private bool ValidateRyzenManualOptions(bool showError = true)
         {
-            Family.ProcessorType.Amd_Apu => "apuPresets.json",
-            Family.ProcessorType.Amd_Desktop_Cpu => "amdDtCpuPresets.json",
-            _ => "intelPresets.json"
-        };
-        private bool ValidateRyzenManualOptions()
-        {
-            if (!IsAmdOCEnabled || Family.TYPE is not (Family.ProcessorType.Amd_Apu or Family.ProcessorType.Amd_Desktop_Cpu))
+            if (!Family.IsZen || !IsAmdOCEnabled || Family.TYPE is not (Family.ProcessorType.Amd_Apu or Family.ProcessorType.Amd_Desktop_Cpu))
                 return true;
             try
             {
@@ -2164,7 +2015,7 @@ public partial class CustomPresetsViewModel : PageViewModel, ICustomPresetComman
             }
             catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
             {
-                _interaction.ShowError(LocalizationService.Get(ex.Message));
+                if (showError) _interaction.ShowError(LocalizationService.Get(ex.Message));
                 return false;
             }
         }

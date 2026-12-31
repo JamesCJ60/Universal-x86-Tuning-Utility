@@ -14,7 +14,6 @@ public interface IPresetCatalogService
     string GetCommands(string name);
 }
 
-/// <summary>Uses the existing Windows preset files without changing their JSON format.</summary>
 public sealed class PresetCatalogService : IPresetCatalogService
 {
     private static readonly string[] PremadeNames =
@@ -24,12 +23,17 @@ public sealed class PresetCatalogService : IPresetCatalogService
     public PresetCatalogService() { }
     internal PresetCatalogService(string directory) => _directory = directory;
 
-    private PresetManager CreateManager() => new(Path.Combine(_directory ?? Settings.Default.Path, Family.TYPE switch
+    internal const string LegacyPresetFile = "amdLegacyPresets.json";
+
+    internal static string CustomPresetFileName => Family.IsPreZen ? LegacyPresetFile : Family.TYPE switch
     {
         Family.ProcessorType.Amd_Apu => "apuPresets.json",
         Family.ProcessorType.Amd_Desktop_Cpu => "amdDtCpuPresets.json",
-        _ => "intelPresets.json"
-    }));
+        Family.ProcessorType.Intel => "intelPresets.json",
+        _ => LegacyPresetFile
+    };
+
+    private PresetManager CreateManager() => new(Path.Combine(_directory ?? Settings.Default.Path, CustomPresetFileName));
 
     public IReadOnlyList<string> GetNames()
     {
@@ -42,20 +46,22 @@ public sealed class PresetCatalogService : IPresetCatalogService
     internal IReadOnlyList<string> GetAutomationNames() =>
         PremadeNames.Concat(CreateManager().GetPresetNames()).Distinct(StringComparer.Ordinal).ToArray();
 
-    internal string GetAutomationCommands(string name) => Array.IndexOf(PremadeNames, name) >= 0
+    internal static int PremadeIndex(string? name) => Array.IndexOf(PremadeNames, name);
+
+    internal string GetAutomationCommands(string name) => PremadeIndex(name) >= 0
         ? GetPremadeCommands(name, includeImages: false) : GetCustomCommands(CreateManager().GetPreset(name));
 
     public string GetCommands(string name)
     {
         if (string.IsNullOrEmpty(name) || name == "None") return string.Empty;
-        if (!name.StartsWith("PM -")) return GetCustomCommands(CreateManager().GetPreset(name));
+        if (PremadeIndex(name) < 0) return GetCustomCommands(CreateManager().GetPreset(name));
         return GetPremadeCommands(name, includeImages: true);
     }
 
     internal static string GetCustomCommands(Preset? preset)
     {
-        string commands = preset?.commandValue ?? string.Empty;
-        if (preset?.IsAmdOC != true || Family.TYPE is not (Family.ProcessorType.Amd_Apu or Family.ProcessorType.Amd_Desktop_Cpu))
+        string commands = PresetCommandBuilder.NormalisePresetCommands(preset?.commandValue ?? string.Empty);
+        if (!Family.IsZen || preset?.IsAmdOC != true)
             return commands;
 
         string manualCommands = RyzenManualTuning.BuildCommands(Family.FAM, preset.amdClock, preset.amdVID);

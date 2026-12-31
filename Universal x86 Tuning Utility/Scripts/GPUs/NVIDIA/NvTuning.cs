@@ -112,19 +112,22 @@ namespace Universal_x86_Tuning_Utility.Scripts.GPUs.NVIDIA
             }
         }
 
-        public static int SetPowerLimit(int watts)
+        public static int SetPowerLimit(int watts) => SetPowerLimit(watts, out _);
+
+        internal static int SetPowerLimit(int watts, out int? confirmedWatts)
         {
+            confirmedWatts = null;
             try
             {
                 if (!TryGetNvmlGpu(out IntPtr gpu)) return -1;
                 if (!TryGetPowerLimitInfo(out PowerLimitInfo info)) return -1;
 
                 if (watts < info.MinWatts || watts > info.MaxWatts) return 0;
-                if (watts == info.CurrentWatts) return 0;
-
-                return Nvml.nvmlDeviceSetPowerManagementLimit(gpu, (uint)watts * 1000) == Nvml.NVML_SUCCESS
-                    ? 1
-                    : -1;
+                bool unchanged = watts == info.CurrentWatts;
+                if (!unchanged && Nvml.nvmlDeviceSetPowerManagementLimit(gpu, (uint)watts * 1000) != Nvml.NVML_SUCCESS)
+                    return -1;
+                if (watts > 0) confirmedWatts = watts;
+                return unchanged ? 0 : 1;
             }
             catch
             {

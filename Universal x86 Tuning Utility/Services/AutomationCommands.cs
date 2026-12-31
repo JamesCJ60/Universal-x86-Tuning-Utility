@@ -98,7 +98,7 @@ internal static class AutomationCommands
                     Preset: preset, Arguments: arguments);
             }
 
-            Family.setCpuFamily(configureSmu: request.Kind == AutomationKind.Parameters);
+            Family.setCpuFamily(configureSmu: request.Kind is AutomationKind.Parameters or AutomationKind.Show);
             var catalog = new PresetCatalogService(AppContext.BaseDirectory);
             if (request.Kind == AutomationKind.List)
                 return new(0, "", catalog.GetAutomationNames().OrderBy(name => name, StringComparer.OrdinalIgnoreCase).ToArray());
@@ -148,7 +148,7 @@ internal static class AutomationCommands
                 settings.cstmPreset = settings.premadePreset == -1 ? selectedKey ?? "" : "";
                 settings.Save();
                 LastAppliedSettingsService.Update(accepted, NameForDisplay(selectedKey),
-                    settings.premadePreset >= 0, fromAutomation: true);
+                    settings.premadePreset >= 0, fromAutomation: true, isGlobal: true);
             }).ConfigureAwait(false);
 
             return new(applied.Warnings.Length == 0 ? 0 : 4,
@@ -167,7 +167,7 @@ internal static class AutomationCommands
         if (MetadataMatches(arguments))
         {
             var key = Settings.Default.LastAutomationPreset;
-            LastAppliedSettingsService.Update(arguments, NameForDisplay(key), PremadeIndex(key) >= 0, fromAutomation: true);
+            LastAppliedSettingsService.Update(arguments, NameForDisplay(key), PremadeIndex(key) >= 0, fromAutomation: true, restored: true);
         }
     }
 
@@ -215,6 +215,7 @@ internal static class AutomationCommands
             return IntelTuningCommands.IsAvailable(name, Family.CPUModel) && IntelTuningCommands.IsValid(name, value);
         return IsRawSmuParameter(name) && SMUCommands.Supports(name == "tctl-limit" ? "tctl-temp" : name) &&
             uint.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var number) &&
+            (!Family.IsSmu8 || Smu8Commands.IsValid(name, number)) &&
             (name is not ("apu-skin-temp" or "dgpu-skin-temp") || number <= uint.MaxValue / 256) &&
             (!RyzenManualTuning.IsManualCommand(name) || RyzenManualTuning.IsValidCommand(Family.FAM, name, number));
     }

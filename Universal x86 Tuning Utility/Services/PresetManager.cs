@@ -2,10 +2,6 @@ using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
-using System.Xml;
 
 namespace Universal_x86_Tuning_Utility.Services
 {
@@ -210,7 +206,9 @@ namespace Universal_x86_Tuning_Utility.Services
         public bool isWindowsMaxUnparkedCores { get; set; }
         public int windowsMaxUnparkedCores { get; set; } = 100;
 
-        public bool isMag { get; set; }
+        public SuperResolutionOptions SuperResolution { get; set; } = new();
+        [JsonProperty("isMag")]
+        public bool SuperResolutionEnabled { get; set; }
         public bool isVsync { get; set; }
         public bool isRecap { get; set; }
         public int Sharpness { get; set; }
@@ -218,65 +216,73 @@ namespace Universal_x86_Tuning_Utility.Services
 
     }
 
+    internal sealed class PresetFile<T> where T : class
+    {
+        private static readonly object Sync = new();
+        private readonly string _path;
+        private Dictionary<string, T> _presets;
+
+        internal PresetFile(string path)
+        {
+            _path = path;
+            lock (Sync) _presets = Read();
+        }
+
+        internal IEnumerable<string> Names => _presets.Keys;
+
+        internal T? Get(string name) => _presets.GetValueOrDefault(name);
+
+        private Dictionary<string, T> Read()
+        {
+            if (!File.Exists(_path)) return new();
+            return JsonConvert.DeserializeObject<Dictionary<string, T>>(File.ReadAllText(_path)) ?? new();
+        }
+
+        internal void Save(string name, T preset) => Update(presets =>
+        {
+            presets[name] = preset;
+            return true;
+        });
+
+        internal void Delete(string name) => Update(presets => presets.Remove(name));
+
+        internal void Update(Func<Dictionary<string, T>, bool> change)
+        {
+            lock (Sync)
+            {
+                var presets = Read();
+                if (change(presets)) Write(presets);
+                _presets = presets;
+            }
+        }
+
+        private void Write(Dictionary<string, T> presets)
+        {
+            var temporary = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                File.WriteAllText(temporary, JsonConvert.SerializeObject(presets, Formatting.Indented));
+                File.Move(temporary, _path, true);
+            }
+            finally
+            {
+                File.Delete(temporary);
+            }
+        }
+    }
+
     public class PresetManager
     {
-        private string _filePath;
-        private Dictionary<string, Preset> _presets;
+        private readonly PresetFile<Preset> _file;
 
-        public PresetManager(string filePath)
-        {
-            _filePath = filePath;
-            _presets = new Dictionary<string, Preset>();
-            LoadPresets();
-        }
+        public PresetManager(string filePath) => _file = new(filePath);
 
-        public IEnumerable<string> GetPresetNames()
-        {
-            return _presets.Keys;
-        }
+        public IEnumerable<string> GetPresetNames() => _file.Names;
 
-        public Preset GetPreset(string presetName)
-        {
-            if (_presets.ContainsKey(presetName))
-            {
-                return _presets[presetName];
-            }
-            else
-            {
-                return null;
-            }
-        }
+        public Preset? GetPreset(string presetName) => _file.Get(presetName);
 
-        public void SavePreset(string name, Preset preset)
-        {
-            _presets[name] = preset;
-            SavePresets();
-        }
+        public void SavePreset(string name, Preset preset) => _file.Save(name, preset);
 
-        public void DeletePreset(string name)
-        {
-            _presets.Remove(name);
-            SavePresets();
-        }
-
-        private void LoadPresets()
-        {
-            if (File.Exists(_filePath))
-            {
-                string json = File.ReadAllText(_filePath);
-                _presets = JsonConvert.DeserializeObject<Dictionary<string, Preset>>(json);
-            }
-            else
-            {
-                _presets = new Dictionary<string, Preset>();
-            }
-        }
-
-
-        private void SavePresets()
-        {
-            string json = JsonConvert.SerializeObject(_presets, Newtonsoft.Json.Formatting.Indented);
-            File.WriteAllText(_filePath, json);
-        }
+        public void DeletePreset(string name) => _file.Delete(name);
     }
 }

@@ -89,12 +89,12 @@
                             Orientation="Horizontal"
                             HorizontalAlignment="Right">
                     <ui:Button x:Name="CloseButton"
-                               Width="130"
+                               MinWidth="130"
                                Height="38"
                                Click="btn2_Click"
                                Content="Cancel" />
                     <ui:Button x:Name="ToggleButton"
-                               Width="160"
+                               MinWidth="160"
                                Height="38"
                                Margin="10,0,0,0"
                                Appearance="Primary"
